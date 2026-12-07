@@ -94,14 +94,29 @@ def harvest_run(label: str, run_id: str, *, now: datetime | None = None) -> Fact
         poc_inputs=len(state.get("poc_inputs", [])),
         poc_runs=state.get("poc_runs", []),
         attributions=_read_json(workspace.illumina_cache() / "beam" / label / run_id / "attribution.json").get("records", []),
-        coverage=_coverage_facts(state.get("coverage", [])),
+        coverage=_coverage_facts(_coverage_entries(state)),
         models=run_json.get("models", {}),
         harvested_at=harvested,
     )
 
 
+def _coverage_entries(state: dict[str, Any]) -> list[dict]:
+    """Return the detector's coverage entries from a state dump, wherever this engine pin put them.
+
+    Since azimo's detector-contract redesign (azimo #194) the entries ride
+    ``detector_output.coverage``; earlier pins had a top-level ``coverage`` channel.
+    Both shapes are read, so archived runs harvest the same as new ones (D4: facts
+    are a re-derivable view over whatever artifacts exist).
+    """
+    nested = (state.get("detector_output") or {}).get("coverage")
+    return list(nested if nested is not None else state.get("coverage") or [])
+
+
 def _coverage_facts(entries: list[dict]) -> CoverageFacts:
-    """Aggregate the coverage channel: llm_scan entries plus probe entries (azimo #155)."""
+    """Aggregate the coverage entries: llm_scan entries plus probe entries (azimo #155).
+
+    The typed contract dumps unset fields as explicit nulls, so every read tolerates ``None``.
+    """
     scans = [c for c in entries if c.get("kind") == "llm_scan"]
     probes = [c for c in entries if c.get("kind") == "probe"]
     tool_calls: dict[str, int] = {}
@@ -109,11 +124,11 @@ def _coverage_facts(entries: list[dict]) -> CoverageFacts:
         for tool, n in (c.get("tool_calls") or {}).items():
             tool_calls[tool] = tool_calls.get(tool, 0) + n
     return CoverageFacts(
-        files_read=sorted({f for c in scans for f in c.get("files_read", [])}),
-        llm_calls=sum(c.get("llm_calls", 0) for c in scans),
+        files_read=sorted({f for c in scans for f in c.get("files_read") or []}),
+        llm_calls=sum(c.get("llm_calls") or 0 for c in scans),
         tool_calls=tool_calls,
         probes=len(probes),
-        hypotheses=sum(p.get("hypotheses", 0) for p in probes),
+        hypotheses=sum(p.get("hypotheses") or 0 for p in probes),
         scans=len(scans),
         errored=next((c["errored"] for c in scans if c.get("errored")), ""),
     )

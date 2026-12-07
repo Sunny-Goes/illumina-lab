@@ -45,5 +45,6 @@ def test_real_beam_end_to_end(tmp_path, monkeypatch):
     assert result.ok, f"beam failed — see {result.dir}/driver.log and error.json"
     state = json.loads((Path(result.dir) / "state.json").read_text())
     assert state.get("run_id") == run.run_id  # azimo#174: the engine carried our id end to end
-    scans = [c for c in state.get("coverage", []) if c.get("kind") == "llm_scan"]
+    coverage = (state.get("detector_output") or {}).get("coverage") or []  # azimo #194: coverage rides the detector output
+    scans = [c for c in coverage if c.get("kind") == "llm_scan"]
     assert scans, "no coverage record — the hunt never happened"
