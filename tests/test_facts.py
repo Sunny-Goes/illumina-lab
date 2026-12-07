@@ -29,6 +29,22 @@ STATE = {
 }
 
 
+# the same run as the engine dumps it since azimo #194: coverage rides the typed detector
+# output, and the contract dumps every unset field as an explicit null
+_NULLS = {"errored": None, "second_exploration_errored": None, "invariant": None, "hypotheses": None, "skipped": None}
+STATE_V2 = {
+    **{k: v for k, v in STATE.items() if k != "coverage"},
+    "detector_output": {
+        "artifact_type": "detector_output",
+        "routes": [],
+        "coverage": [
+            {**_NULLS, "kind": "llm_scan", "detector": "w", "files_read": ["utils.sol", "Fr.sol"], "tool_calls": {"read_file": 9}, "llm_calls": 14},
+            {**_NULLS, "kind": "probe", "detector": "w", "files_read": [], "tool_calls": {}, "llm_calls": 0, "invariant": "sibling-parity", "hypotheses": 1},
+        ],
+    },
+}
+
+
 @pytest.fixture(autouse=True)
 def _ws(monkeypatch, tmp_path):
     monkeypatch.setenv(workspace.ENV_VAR, str(tmp_path))
@@ -67,6 +83,17 @@ def test_harvest_assembles_the_row(tmp_path):
     assert row.coverage.errored == ""
     assert row.models == {"detect": "anthropic:claude-sonnet-4-6"}
     assert row.duration_s == 612.3
+
+
+def test_harvest_reads_coverage_from_the_detector_output(tmp_path):
+    # the invalid gate must not trip on a healthy run just because the engine moved the channel
+    _fabricate(tmp_path, state=STATE_V2)
+    new = harvest_run(LABEL, RUN_ID).coverage
+    assert new.scans == 1 and new.probes == 1 and new.hypotheses == 1
+    assert new.files_read == ["Fr.sol", "utils.sol"] and new.llm_calls == 14 and new.errored == ""
+    old_run = f"{LABEL}-cb-snap-griefing-s2"
+    _fabricate(tmp_path, state=STATE, run_id=old_run)
+    assert harvest_run(LABEL, old_run).coverage == new  # the pre-#194 top-level shape harvests identically
 
 
 def test_harvest_a_failed_run(tmp_path):
