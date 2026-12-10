@@ -15,6 +15,10 @@ The stages already exist; this module is the one place that calls them in order:
   still prints the plan and names them.
 - **attribute before harvest**, so the facts row carries the verdicts (harvest is
   idempotent per run_id and never replays, D4).
+- **the tail is resumable**: attribution and harvest cover every execution of the spec,
+  not just this one, and run once before planning. An execution that died after its
+  beams finished (a replay that raised, Ctrl-C) is completed by the next run instead of
+  leaving finished cells that are deduped but never harvested.
 - **validity, not judgment** (D16): a run that finished without a single scan, or whose
   scan errored (the engine exits 0 on a dead provider call and reports the hunt as an
   inconclusive finding), never measured the detector. It is marked ``invalid`` in the
@@ -154,6 +158,33 @@ def execute(runner: Runner, runs: list[RunSpec], spec: str, *, parallel: int, ou
     return results
 
 
+def complete(digest: str, *, attribute_runs: bool) -> int:
+    """Attribute and harvest every run of this spec not yet harvested; return how many rows were new.
+
+    Covers every execution label the ledger holds for the spec, so the tail of an
+    execution that died between its beams and its harvest is finished here. Both
+    stages skip what they already did, so calling this twice costs nothing. A newly
+    harvested run that finished without hunting is marked ``invalid`` (it re-queues).
+    """
+    labels = sorted({row["label"] for row in ledger.events() if row["spec"] == digest})
+    new = 0
+    for label in labels:
+        if attribute_runs:
+            attribute.attribute_execution(label)
+        for row in facts.harvest_execution(label):
+            new += 1
+            if status_of(row) == "invalid" and ledger.state_by_run().get(row.run_id, {}).get("event") == "finished":
+                ledger.record_event(
+                    "invalid",
+                    run_id=row.run_id,
+                    label=row.label,
+                    spec=digest,
+                    cell={"canary": row.canary, "win": row.win, "seed": row.seed},
+                    reason=invalid_reason(row),
+                )
+    return new
+
+
 def outcomes(spec: ExperimentSpec, digest: str) -> list[CellOutcome]:
     """Return every cell's best harvested run under this spec hash — across all its executions."""
     best: dict[tuple[str, str, int], facts.FactsRow] = {}
@@ -214,6 +245,11 @@ def run_experiment(
     if blocked and not dry_run:
         raise ExperimentError(f"experiment {spec.name!r} cannot run:\n- " + "\n- ".join(blocked))
 
+    if not dry_run:  # finish what an earlier execution left behind, before planning: its invalid runs re-queue now
+        recovered = complete(digest, attribute_runs=attribute_runs)
+        if recovered:
+            out(f"completed {recovered} run(s) an earlier execution finished but never harvested")
+
     label = naming.execution_label(spec, azimo_sha, training_set_sha, now=now, existing=workspace.execution_labels())
     cells = expand(spec, label)
     todo = ledger.pending(cells, digest)
@@ -263,11 +299,7 @@ def run_experiment(
         execute(runner, todo, digest, parallel=parallel, out=out)
         if attribute_runs:
             out("attributing PoCs against the canaries' fix patches…")
-            attribute.attribute_execution(label)
-        by_id = {r.run_id: r for r in todo}
-        for row in facts.harvest_execution(label):
-            if row.run_id in by_id and status_of(row) == "invalid":
-                ledger.record("invalid", by_id[row.run_id], digest, reason=invalid_reason(row))
+        complete(digest, attribute_runs=attribute_runs)
     return ExecutionReport(**report, cells=outcomes(spec, digest))
 
 

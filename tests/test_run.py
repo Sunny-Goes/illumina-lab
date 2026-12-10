@@ -87,6 +87,22 @@ def test_a_rerun_skips_finished_cells_even_after_attribution(lab):
     assert len(facts.read_facts()) == 1
 
 
+def test_a_rerun_completes_an_execution_that_died_before_harvest(lab, monkeypatch):
+    # issue #12: the beams finished (tokens spent), then attribution raised; the cells must not be stranded
+    path = _spec(lab, ["cb-snap", "cb-invalid"])
+    real = attribute.attribute_execution
+    monkeypatch.setattr(attribute, "attribute_execution", lambda label, **kw: (_ for _ in ()).throw(OSError("replay blew up")))
+    with pytest.raises(OSError):
+        _go(path)
+    assert facts.read_facts() == [] and len(ledger.finished_cells(ledger.events()[0]["spec"])) == 2
+    monkeypatch.setattr(attribute, "attribute_execution", real)
+    again, lines = _go(path)
+    assert any("completed 2 run(s)" in line for line in lines)
+    assert {c.canary: c.status for c in again.cells}["cb-snap"] == "valid"
+    assert len(again.planned) == 1 and "cb-invalid" in again.planned[0]  # the stranded never-hunted run re-queued at once
+    assert len(facts.read_facts()) == 3
+
+
 def test_harvest_keeps_the_runner_outcome_after_attribution(lab):
     _go(_spec(lab, ["cb-snap"]))
     row = facts.read_facts()[0]
