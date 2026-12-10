@@ -74,6 +74,9 @@ class Runner(Protocol):
     def wait(self, handle: RunHandle) -> RunResult:
         """Block on one handle; returns the finished result."""
         ...
+    def done(self, handle: RunHandle) -> bool:
+        """Return whether ``wait`` would return at once: the run ended, or its deadline passed."""
+        ...
 
 
 class LocalRunner:
@@ -122,8 +125,19 @@ class LocalRunner:
         ledger.record("running", run, spec, pid=proc.pid)
         return RunHandle(run=run, spec=spec, proc=proc, log=log, started=time.monotonic())
 
+    def done(self, handle: RunHandle) -> bool:
+        """Return whether the run's process has exited or its deadline has passed — ``wait`` will not block."""
+        if handle.proc.poll() is not None:
+            return True
+        return self.timeout_s is not None and time.monotonic() >= handle.started + self.timeout_s
+
     def wait(self, handle: RunHandle) -> RunResult:
-        """Block on one run; record finished/failed with duration and returncode."""
+        """Block on one run; record finished/failed with duration and returncode.
+
+        The duration is measured when this returns, so a caller juggling several runs
+        must wait on one only once ``done`` says it ended — waiting in queue order
+        charges a short run the time of the long one ahead of it.
+        """
         run = handle.run
         remaining = None if self.timeout_s is None else max(0.0, handle.started + self.timeout_s - time.monotonic())
         try:

@@ -2,7 +2,8 @@
 
 Spawned as ``python -m fake_driver <runspec.json>`` by LocalRunner under test: no lab
 imports, stdlib only — it proves the runner's machinery (env, logs, exit codes) without
-touching azimo. "fail"/"slow" in the run_id trigger the failure/timeout paths; when
+touching azimo. "fail"/"slow" in the run_id trigger the failure/timeout paths ("doze"
+sleeps two seconds and succeeds); when
 FAKE_DRIVER_MARKERS names a file, start/end lines append there (the concurrency-cap test).
 
 A successful run dumps a state with one ``llm_scan`` coverage record (a valid run) and
@@ -33,6 +34,8 @@ def main() -> int:
         return 1
     if "slow" in spec["run_id"]:
         time.sleep(30)
+    if "doze" in spec["run_id"]:
+        time.sleep(2)
     time.sleep(0.05)
     never_hunted = "invalid" in spec["run_id"]
     flaky = os.environ.get("FAKE_DRIVER_FLAKY")
