@@ -10,7 +10,7 @@ backends means this module, never the pipeline.
 Layout:
 
     <workspace>/
-    ├── ledger.jsonl                    # one row per run event (submit/start/finish/fail)
+    ├── ledger.jsonl                    # one row per run event (submitted/running/finished/failed/invalid/attributed)
     ├── facts.jsonl                     # one row per harvested run
     ├── attributions.jsonl              # one row per judged PoC (latest-wins per (run_id, poc))
     ├── artifacts/<label>/execution.json  # what one execution was asked to run (spec, hash, pins)

@@ -26,6 +26,8 @@ One beam is one pack × one win condition. The matrix adds seeds (repetitions �
 
 A bug counts as found when the pipeline flags the seeded site (a constructed PoCInput or a non-dismissed finding at the location) — the same bar azimo's live canary test uses. PoC-confirmed judgment is a later track: it needs docker, a Foundry-buildable repo, and slashes measured recall. Graded outcomes (confirmed > poc_input > finding at location > finding in file > nothing) refine the v0 binary.
 
+*Superseded for the found end by D22 (2026-11): what counts as caught is a PoC counterfactually attributed to the bug, not a finding at the site. The location-graded ladder survives only as the design of the deferred miss taxonomy.*
+
 ## D7 — Generic pack banks, per-codebase target manifests
 
 Pack knowledge banks (win conditions, invariants, mechanisms) are generic across canaries, so the lab measures engine generalization rather than per-codebase authoring effort. Win tables are lifted from Immunefi scope pages (impact lists with criticality). Per-codebase data is limited to the target manifest (repo, SHA, in-scope files) plus registry metadata. azimo is expected to remove `invariants.json`; the forge invests accordingly.
@@ -41,6 +43,8 @@ Each beam runs as its own OS process with its own env dict (`ILLUMINA_STORE`, `I
 ## D10 — Naming: spec hash, execution label, minted run ids
 
 An experiment **spec** (canary set, wins, seeds, azimo SHA, store snapshot, models, fitness config) hashes to `exp-<sha12>` — same spec, same id, so reruns dedupe and reproducibility is checkable. One **execution** of a spec is `<exp>-<yyyymmdd>-<n>`, used as `ILLUMINA_RUN_LABEL` and `LANGSMITH_PROJECT`. Each beam cell's `run_id` is lab-minted (`<label>-<canary>-<win>-s<k>`, kebab-safe — it becomes a directory name) and passed as invoke input, which azimo's `ingest` honors.
+
+*Amended as built: the hash covers the spec's content (name, canaries, wins, seeds, models — lists sorted, D25) plus the azimo and training-set SHAs, and is stored as 12 bare hex characters. It has no fitness config: fitness is not part of the spec (D4 — a new metric must never change an experiment's identity). The label is `exp-<sha8>-<name>-<yyyymmdd>-<n>`.*
 
 ## D11 — Observability goes upstream
 
@@ -65,6 +69,8 @@ All lab persistence (ledger, facts, artifact paths) flows through a single works
 ## D16 — Experiments are data, tests are code
 
 An experiment file is a declarative spec (canaries × wins × seeds × models × fitness selection), committed and hashed into the `exp-<sha12>` id — it asserts nothing by itself. The pytest suite verifies the lab's own code. The live-gated acceptance test consumes an experiment and asserts run *validity* (the coverage gate: the hunt actually happened), never that a bug was caught — caught/missed is the metric, read off the scoreboard, not a CI assertion.
+
+*Amended as built: the spec carries no fitness selection (`ExperimentSpec` rejects unknown keys); a score is chosen when facts are read, not when runs are made. "Committed" is a convention, not enforced: `run` accepts any path and records the spec it ran in the execution record (D25). Validity is a scan record that exists and did not error.*
 
 ## D17 — The console script is `illumina-lab`
 
@@ -102,6 +108,7 @@ The subtree materialized as the audit/PoC target (`packages/contracts` for vecha
 
 `run` takes one experiment file end to end (plan → execute → attribute → harvest → summary). Four rules it settles:
 
+- **The tail is resumable.** Attribution and harvest cover every execution of the spec and run before planning, so an execution that died after its beams finished is completed by the next run.
 - **An invalid run re-queues.** A run that finished without a single `llm_scan` coverage record, or whose scan record carries `errored`, never measured the detector (the engine exits 0 when a provider call dies and reports the hunt as an inconclusive finding — the first live run with no provider key "finished" in under a minute). It says nothing about the detector, so dedupe must not protect it. `run` appends an `invalid` ledger event after harvest and the cell is pending again on the next run, like a failure. `attributed` annotates a run and never changes its state — a run's state is its latest *lifecycle* event.
 - **A rerun is a new execution; the summary is the spec's.** Rerunning a file mints a new label and runs only the cells without a finished run (D5/D10 unchanged). The summary therefore reads facts by spec hash and shows each cell's best run across executions. When nothing is pending, no execution is minted.
 - **The exit code is validity, never judgment.** 0 when every cell holds a valid run, 1 otherwise, 2 when the experiment cannot run (D16: caught/missed is a metric, not an assertion). A dry run exits 2 when something would block a real run.

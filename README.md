@@ -31,8 +31,8 @@ The full register with rationale lives in [docs/decisions.md](docs/decisions.md)
 
 - Historical bugs from published audits over seeded bugs; snapshots are validated so all ground-truth bugs provably coexist at the pinned commit.
 - Facts and fitness are separate layers — adding a metric never requires re-running experiments.
-- Detection-level judgment first (a finding or PoCInput at the seeded site); PoC-confirmed track later.
-- Ground truth is structurally unreachable by the detector: docs live outside tool reach, the snapshot commit predates the docs commit, and a CI leak check proves it.
+- A bug counts as caught when a PoC is counterfactually attributed to it: the PoC wins on the vulnerable snapshot and dies with that bug's fix applied (D22).
+- Ground truth is kept out of the detector's reach by a type boundary: execution stages only ever see a canary's pointer (id, pack, target, snapshot), never its bug list (D20). The leak validators described in D8 are not built yet.
 - azimo runs pinned as a submodule, in its own locked venv, one subprocess per beam.
 - Observability improvements go upstream into azimo ([#172](https://github.com/Sunny-Goes/azimo/issues/172)), not into lab workarounds.
 - The optimizer is a separate repo behind a three-part contract (experiment API, workspace + editable surface, fitness); [harness2](https://github.com/Sunny-Goes/harness2) is a candidate citizen.
@@ -43,7 +43,7 @@ The full register with rationale lives in [docs/decisions.md](docs/decisions.md)
 git clone --recurse-submodules https://github.com/Sunny-Goes/illumina-lab.git
 ```
 
-azimo (the engine under test) is a submodule at `vendor/azimo`: **a pinned pointer, not a copy**. This repo commits only a gitlink (azimo's URL + a recorded commit SHA); azimo's files never enter this repo's history — `--recurse-submodules` fetches them from azimo's own repo at exactly that commit. Moving the pin is `git -C vendor/azimo checkout <sha-or-branch>` plus committing the new gitlink. Currently pinned to azimo `master` at the [#171](https://github.com/Sunny-Goes/azimo/pull/171)+[#174](https://github.com/Sunny-Goes/azimo/pull/174) merge (the `run_graph(run_id=…)` support the runner needs); it moves forward as engine work lands — and to autoresearch branches as the optimizer produces them.
+azimo (the engine under test) is a submodule at `vendor/azimo`: **a pinned pointer, not a copy**. This repo commits only a gitlink (azimo's URL + a recorded commit SHA); azimo's files never enter this repo's history — `--recurse-submodules` fetches them from azimo's own repo at exactly that commit. Moving the pin is `git -C vendor/azimo checkout <sha-or-branch>` plus committing the new gitlink. The pin moves forward as engine work lands (it needs at least azimo [#174](https://github.com/Sunny-Goes/azimo/pull/174), the `run_graph(run_id=…)` support the runner uses); `git submodule status` shows where it is. The training set is pinned the same way at `vendor/illumina-training-set`.
 
 ### The two venvs
 
@@ -79,4 +79,4 @@ v0 underway — the pipeline runs end to end behind `illumina-lab run`; the fitn
 ## Related repos
 
 - [Sunny-Goes/azimo](https://github.com/Sunny-Goes/azimo) — illumina, the engine under test (pinned submodule).
-- [Sunny-Goes/illumina-training-set](https://github.com/Sunny-Goes/illumina-training-set) — the curated canaries (pinned submodule, from v1).
+- [Sunny-Goes/illumina-training-set](https://github.com/Sunny-Goes/illumina-training-set) — the curated canaries (pinned submodule).

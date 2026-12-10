@@ -86,7 +86,7 @@ workspace.py       the ONLY module that knows where the lab persists (D15)
 
 Not yet built (v0 PRs 8 and 10 in `docs/plans/v0.md`): the fitness registry (`fitness/`, strict-recall) and the per-bug miss taxonomy. `illumina-lab run` (plan PR 9) was built ahead of fitness, so it ends at harvest and a per-cell summary — there is no score yet. The engine commit is not yet a run input: `run_experiment` resolves the engine once at the top (the submodule pin), which is the seam for it. Plan PR numbers and GitHub PR numbers differ (the stack was restacked), so cite which one you mean.
 
-Status docs can lag the code: the "Status" section of `docs/plans/v0.md` is the most current, and the README's "Status & roadmap" still says PR 1. Trust `git log` and the code over both.
+Status docs can lag the code: the "Status" section of `docs/plans/v0.md` is the most current. Trust `git log` and the code over it. In `docs/decisions.md`, an italic "Amended" or "Superseded" note under an entry overrides the entry's original text.
 
 ## Invariants that shape the code
 
