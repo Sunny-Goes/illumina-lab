@@ -116,3 +116,14 @@ The subtree materialized as the audit/PoC target (`packages/contracts` for vecha
 
 Also: the spec hash sorts `canaries` and `wins` (the matrix treats them as sets), repeated ids are rejected, and each execution writes `artifacts/<label>/execution.json` (spec, hash, pins) so a hash in the ledger can be traced back to what was asked.
 
+## D26 — The engine and the canary store are run inputs
+
+`illumina-lab run` takes the azimo commit and the training-set commit as inputs: `--azimo` and `--training-set` each accept a commit, a branch, or a checkout directory. Both are part of every experiment's identity already (D10); this makes them something a run *names* instead of something the lab repo has to commit to first — the step that lets one spec be run across engine commits, which is the comparison the lab exists for.
+
+- **Resolved once, recorded as a SHA.** A branch means its remote head at the moment of the run; only the resulting 40-hex SHA enters the spec hash, the ledger, the facts and the execution record (which also keeps what was typed). The same command on two days can therefore be two experiments — the run prints the SHAs it resolved.
+- **A checkout per commit, in the workspace cache.** A named commit is checked out once, detached, under `checkouts/<repo>/<sha>/` and reused. The submodule's repository is the object source, so no second clone exists and the submodule's own checkout is never moved.
+- **A venv per engine commit.** Each engine checkout runs from its own venv built from its own lockfile (`uv sync --frozen`) — D9's "locked, never mixed" now holds per commit. The lab builds the venv only for checkouts it made; a directory the operator names (and the submodule) is theirs to prepare, and the dirty-tree rule (D25) applies to it.
+- **The cell carries its engine.** `RunSpec.azimo_sha` names the commit a cell must run on; the driver refuses to start on a checkout at a different commit, and harvest records the commit the engine itself reports (`run.json`'s `code`). A run whose engine reports a different commit than it was pinned to is invalid.
+- **Compatibility is checked per run.** Every canary of the spec is cross-checked against the chosen engine's pack store before anything is spawned. The lab's glue still assumes an engine shape (state keys, evidence layout): an arbitrary commit can be incompatible in ways the preflight cannot see.
+
+*Amends D9:* azimo is still a submodule, but its pin is now the **default** engine, not the only one. Removing the submodules — so that no commit of either repo is recorded in the lab at all — is a separate, later step: the real-store tripwire tests depend on them today.

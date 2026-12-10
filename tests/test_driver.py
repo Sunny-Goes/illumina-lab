@@ -101,6 +101,16 @@ def test_main_dumps_state(tmp_path):
     assert os.environ["ILLUMINA_HONK_TARGET"] == "precompile-success-unchecked"
 
 
+def test_a_cell_pinned_to_another_engine_commit_refuses_to_run(tmp_path):
+    # D26: the RunSpec names the engine commit; the driver checks the checkout it was launched on
+    _fake_illumina()
+    spec_path = tmp_path / "spec.json"
+    spec_path.write_text(SPEC.model_copy(update={"azimo_sha": "f" * 40}).model_dump_json())
+    assert driver.main([str(spec_path)]) == 1
+    err = json.loads((workspace.run_dir(SPEC.label, SPEC.run_id) / "error.json").read_text())
+    assert "engine mismatch" in err["traceback"]
+
+
 def test_main_error_path(tmp_path):
     _fake_illumina(error="boom")
     spec_path = tmp_path / "spec.json"

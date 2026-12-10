@@ -15,6 +15,7 @@ the Runner's currency. It carries the CanaryPointer's binding
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -93,6 +94,15 @@ class RunSpec(BaseModel):
     win: str
     seed: int = Field(ge=1)
     models: ModelConfig = ModelConfig()
+    azimo_sha: str = ""  # the engine commit this cell must run on ("" = not pinned by the spec's caller)
+
+    @field_validator("azimo_sha")
+    @classmethod
+    def _full_sha(cls, v: str) -> str:
+        """Require a full 40-hex commit SHA when the engine commit is named."""
+        if v and not re.fullmatch(r"[0-9a-f]{40}", v):
+            raise ValueError(f"azimo_sha must be a full 40-hex commit SHA, got {v!r}")
+        return v
 
 
 def load_experiment(path: Path) -> ExperimentSpec:

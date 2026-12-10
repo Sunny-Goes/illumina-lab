@@ -1,6 +1,8 @@
 """`illumina-lab run` tests — the whole pipeline over synthetic stores and the fake driver. Offline."""
 
 import json
+import os
+import shutil
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -259,4 +261,32 @@ def test_run_ids_the_engine_would_reject_are_refused_before_spawning(lab):
         with pytest.raises(ExperimentError, match="exceed the engine's 128-character limit"):
             _go(path, dry_run=dry_run)
     assert ledger.events() == []
+
+
+def test_the_engine_and_the_store_are_run_inputs(lab, monkeypatch):
+    # D26: a second engine checkout and a second canary store, named by directory
+    other_engine, other_store = lab / "engine2", lab / "store2"
+    shutil.copytree(lab / "engine", other_engine)
+    shutil.copytree(lab / "store", other_store)
+    monkeypatch.setattr(illumina_interface, "pin_sha", lambda path: {"engine": "a", "engine2": "c", "store": "b", "store2": "d"}[Path(path).name] * 40)
+    path = _spec(lab, ["cb-snap"])
+    default, _ = _go(path)
+    other, lines = _go(path, azimo=str(other_engine), training_set=str(other_store))
+    assert (default.azimo_sha, default.training_set_sha) == ("a" * 40, "b" * 40)
+    assert (other.azimo_sha, other.training_set_sha) == ("c" * 40, "d" * 40)
+    assert other.spec_hash != default.spec_hash and len(other.planned) == 1  # a different experiment: nothing dedupes
+    assert any("engine: azimo cccccccccccc" in line and "engine2" in line for line in lines)
+    record = json.loads(workspace.execution_record_path(other.label).read_text())
+    assert record["azimo_source"] == str(other_engine) and record["training_set_source"] == str(other_store)
+    runspec = json.loads((workspace.run_dir(other.label, other.planned[0]) / "runspec.json").read_text())
+    assert runspec["azimo_sha"] == "c" * 40  # the cell carries the engine commit it must run on
+    assert os.environ.get(illumina_interface.ENV_VAR) is None  # the choice does not outlive the run
+    assert _go(path)[0].planned == []  # and the default pair still dedupes against its own runs
+
+
+def test_a_run_the_engine_says_ran_other_code_is_invalid(lab):
+    row = facts.FactsRow(run_id="r", label="l", ok=True, azimo_sha="a" * 40, engine_commit="f" * 40, coverage=facts.CoverageFacts(scans=1))
+    assert "the engine reports it ran commit ffffffffffff" in run.invalid_reason(row)
+    assert run.invalid_reason(row.model_copy(update={"engine_commit": "a" * 40})) == ""
+    assert run.invalid_reason(row.model_copy(update={"engine_commit": ""})) == ""  # engines before azimo #226 report nothing
 

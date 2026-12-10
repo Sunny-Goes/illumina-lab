@@ -63,6 +63,13 @@ uv run illumina-lab run experiments/honk-smoke.json --dry-run   # identity, plan
 uv run illumina-lab run experiments/honk-smoke.json             # run the pending cells, attribute, harvest, summarise
 ```
 
+By default the engine and the canaries are the submodule pins. `--azimo` and `--training-set` name others for one run — a commit, a branch (its remote head now), or a checkout directory:
+
+```bash
+uv run illumina-lab run experiments/honk-smoke.json --azimo master --training-set main --dry-run
+uv run illumina-lab run experiments/honk-smoke.json --azimo <sha>          # checked out and given its own venv on first use
+```
+
 A real run needs the engine venv (`cd vendor/azimo && uv sync`), a provider key, and forge for attribution (or `--no-attribute`); it spends tokens. Rerunning the same file retries only the cells that have no valid run yet. The exit code says whether every cell holds a valid run — never whether a bug was caught.
 
 ## Status & roadmap

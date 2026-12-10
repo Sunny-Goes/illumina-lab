@@ -25,8 +25,10 @@ The stages already exist; this module is the one place that calls them in order:
   ledger and re-queues on the next run; the exit code is about every cell holding a
   valid run, never about caught or missed.
 
-The engine is resolved once, at the top of :func:`run_experiment`, and handed down — the
-seam where a per-run engine commit plugs in later.
+The engine and the canary store are run inputs (D26): ``--azimo`` / ``--training-set``
+take a commit, a branch or a directory, and default to the submodule pins. Both are
+resolved once, at the top of :func:`run_experiment`, to a checkout and a SHA; the pair is
+then the process's — and every beam's — engine and store for the whole run.
 """
 
 from __future__ import annotations
@@ -40,9 +42,9 @@ from typing import Callable
 
 from pydantic import BaseModel, ConfigDict
 
-from illumina_lab import facts, naming, workspace
+from illumina_lab import facts, naming, sources, workspace
 from illumina_lab import illumina_interface as illumina
-from illumina_lab.canaries.loader import load_canary, store_root
+from illumina_lab.canaries.loader import load_canary
 from illumina_lab.canaries.models import RegistryError
 from illumina_lab.experiment import (
     ExperimentError,
@@ -113,6 +115,8 @@ def invalid_reason(row: facts.FactsRow) -> str:
     connection — and still writes a scan record, so "a scan exists" is not enough: the
     scan must not have errored.
     """
+    if row.engine_commit and row.azimo_sha and row.engine_commit != row.azimo_sha:
+        return f"the engine reports it ran commit {row.engine_commit[:12]}, not the {row.azimo_sha[:12]} this run was pinned to"
     if row.coverage.scans == 0:
         return "no llm_scan coverage record — the hunt never happened"
     if row.coverage.errored:
@@ -127,18 +131,22 @@ def status_of(row: facts.FactsRow) -> str:
     return "invalid" if invalid_reason(row) else "valid"
 
 
-def blockers(engine: Path, *, attribute_runs: bool, allow_dirty: bool, check_engine_venv: bool) -> list[str]:
-    """Return every environment reason a run cannot start on this machine — checked before any token is spent."""
+def blockers(engine: sources.Checkout, store: sources.Checkout, *, attribute_runs: bool, allow_dirty: bool, check_engine_venv: bool) -> list[str]:
+    """Return every environment reason a run cannot start on this machine — checked before any token is spent.
+
+    A checkout the lab made is clean by construction and gets its venv built by the run,
+    so neither rule applies to it; both apply to the operator's own checkouts.
+    """
     problems: list[str] = []
-    python = engine / ".venv" / "bin" / "python"
-    if check_engine_venv and not python.is_file():
-        problems.append(f"the engine venv is missing ({python}) — build it: cd {engine} && uv sync")
+    python = sources.engine_python(engine)
+    if check_engine_venv and not engine.managed and not python.is_file():
+        problems.append(f"the engine venv is missing ({python}) — build it: cd {engine.root} && uv sync")
     if attribute_runs and replay.forge_binary() is None:
         problems.append("forge not found (ILLUMINA_FORGE, PATH, ~/.foundry/bin) — attribution replays PoCs with it; install it or pass --no-attribute")
     if not allow_dirty:
-        for name, path in (("engine", engine), ("canary store", store_root())):
-            if illumina.dirty(path):
-                problems.append(f"the {name} checkout at {path} has uncommitted changes — its pin would not name what runs; commit them or pass --allow-dirty")
+        for name, checkout in (("engine", engine), ("canary store", store)):
+            if not checkout.managed and illumina.dirty(checkout.root):
+                problems.append(f"the {name} checkout at {checkout.root} has uncommitted changes — its commit would not name what runs; commit them or pass --allow-dirty")
     return problems
 
 
@@ -245,22 +253,48 @@ def run_experiment(
     attribute_runs: bool = True,
     dry_run: bool = False,
     allow_dirty: bool = False,
+    azimo: str | None = None,
+    training_set: str | None = None,
     runner: Runner | None = None,
     now: datetime | None = None,
     out: Callable[[str], None] = print,
 ) -> ExecutionReport:
     """Run one experiment file end to end and return the report; ExperimentError when it cannot run.
 
-    ``runner`` is injectable for tests (a fake driver); left unset, the cells run under
-    the engine's own interpreter and the engine venv is part of the preflight.
+    ``azimo`` / ``training_set`` name the engine and the canary store: a commit, a branch
+    or a directory, the submodule pin when unset (``sources.resolve``). ``runner`` is
+    injectable for tests (a fake driver); left unset, the cells run under the engine
+    checkout's own interpreter.
     """
     spec = load_experiment(path)
-    engine = illumina.root()  # resolved once — everything below takes the engine from here
-    azimo_sha = illumina.pin_sha(engine)
-    training_set_sha = illumina.pin_sha(store_root())
+    engine = sources.resolve("azimo", azimo)  # resolved once — everything below takes the pair from here
+    store = sources.resolve("training-set", training_set)
+    with sources.activated(engine, store):
+        return _run(
+            path, spec, engine, store,
+            parallel=parallel, attribute_runs=attribute_runs, dry_run=dry_run, allow_dirty=allow_dirty, runner=runner, now=now, out=out,
+        )
+
+
+def _run(
+    path: Path,
+    spec: ExperimentSpec,
+    engine: sources.Checkout,
+    store: sources.Checkout,
+    *,
+    parallel: int,
+    attribute_runs: bool,
+    dry_run: bool,
+    allow_dirty: bool,
+    runner: Runner | None,
+    now: datetime | None,
+    out: Callable[[str], None],
+) -> ExecutionReport:
+    """Run the pipeline with the engine and the canary store already chosen and active."""
+    azimo_sha, training_set_sha = engine.sha, store.sha
     digest = naming.spec_hash(spec, azimo_sha, training_set_sha)
-    validate_experiment(spec, engine_store=engine / "store")  # a spec the stores reject has no plan
-    blocked = blockers(engine, attribute_runs=attribute_runs, allow_dirty=allow_dirty, check_engine_venv=runner is None)
+    validate_experiment(spec, engine_store=engine.root / "store")  # a spec the stores reject has no plan
+    blocked = blockers(engine, store, attribute_runs=attribute_runs, allow_dirty=allow_dirty, check_engine_venv=runner is None)
     if blocked and not dry_run:
         raise ExperimentError(f"experiment {spec.name!r} cannot run:\n- " + "\n- ".join(blocked))
 
@@ -270,7 +304,7 @@ def run_experiment(
             out(f"completed {recovered} run(s) an earlier execution finished but never harvested")
 
     label = naming.execution_label(spec, azimo_sha, training_set_sha, now=now, existing=workspace.execution_labels())
-    cells = expand(spec, label)
+    cells = expand(spec, label, azimo_sha=azimo_sha)
     oversized = naming.too_long(c.run_id for c in cells)
     if oversized:  # the engine rejects these at ingest, after the ledger already says "running" — refuse first
         raise ExperimentError(
@@ -290,11 +324,13 @@ def run_experiment(
         "skipped": len(cells) - len(todo),
     }
     out(f"experiment {spec.name}  spec {digest}  label {label}")
-    out(f"pins: azimo {azimo_sha[:12]}  training-set {training_set_sha[:12]}")
+    out(f"engine: azimo {azimo_sha[:12]} ({engine.source or 'default checkout'})  canary store: training-set {training_set_sha[:12]} ({store.source or 'default checkout'})")
     out(f"cells: {len(cells)} in the matrix, {len(cells) - len(todo)} already finished under this spec, {len(todo)} to run")
     if dry_run:
         for run in todo:
             out(f"  would run {run.run_id}")
+        if runner is None and engine.managed and not sources.engine_python(engine).is_file():
+            out(f"  note: the engine venv for azimo {azimo_sha[:12]} is not built yet — a real run builds it first")
         for problem in blocked:
             out(f"  BLOCKED: {problem}")
         return ExecutionReport(**report, blockers=blocked, cells=outcomes(spec, digest))
@@ -311,7 +347,9 @@ def run_experiment(
                     "spec": spec.model_dump(),
                     "source": str(path),
                     "azimo_sha": azimo_sha,
+                    "azimo_source": engine.source,
                     "training_set_sha": training_set_sha,
+                    "training_set_source": store.source,
                     "allow_dirty": allow_dirty,
                     "started_at": (now or datetime.now(timezone.utc)).isoformat(),
                 },
@@ -320,7 +358,9 @@ def run_experiment(
             + "\n",
             encoding="utf-8",
         )
-        runner = runner or LocalRunner(timeout_s=timeout_from_env(), python=engine / ".venv" / "bin" / "python")
+        if runner is None:
+            sources.ensure_engine_venv(engine, out)
+            runner = LocalRunner(timeout_s=timeout_from_env(), python=sources.engine_python(engine))
         execute(runner, todo, digest, parallel=parallel, out=out)
         if attribute_runs:
             out("attributing PoCs against the canaries' fix patches…")
@@ -371,10 +411,12 @@ def main(argv: list[str] | None = None) -> int:
     """
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("experiment", type=Path, help="the experiment file (JSON: name, canaries, wins, seeds, models)")
-    p.add_argument("--dry-run", action="store_true", help="print the identity and the plan; run nothing, write nothing")
+    p.add_argument("--dry-run", action="store_true", help="print the identity and the plan; run nothing (a named commit is still checked out into the cache)")
     p.add_argument("--parallel", type=int, default=1, help="beams to run at once (default 1)")
     p.add_argument("--no-attribute", action="store_true", help="skip PoC attribution (no forge needed)")
-    p.add_argument("--allow-dirty", action="store_true", help="run even when a vendor checkout has uncommitted changes (recorded)")
+    p.add_argument("--allow-dirty", action="store_true", help="run even when an engine or store checkout has uncommitted changes (recorded)")
+    p.add_argument("--azimo", metavar="COMMIT|BRANCH|DIR", help="the engine to run: a commit or branch of azimo, or a checkout directory (default: the submodule pin)")
+    p.add_argument("--training-set", metavar="COMMIT|BRANCH|DIR", help="the canary store to judge against: a commit, a branch, or a directory (default: the submodule pin)")
     args = p.parse_args(argv)
     try:
         report = run_experiment(
@@ -383,8 +425,10 @@ def main(argv: list[str] | None = None) -> int:
             attribute_runs=not args.no_attribute,
             dry_run=args.dry_run,
             allow_dirty=args.allow_dirty,
+            azimo=args.azimo,
+            training_set=args.training_set,
         )
-    except (ExperimentError, RegistryError, RuntimeError) as e:
+    except (ExperimentError, RegistryError, RuntimeError, sources.SourceError) as e:
         print(f"illumina-lab run: {e}")
         return 2
     if report.dry_run:

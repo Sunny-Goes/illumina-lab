@@ -116,9 +116,12 @@ def main(argv: list[str]) -> int:
     run = workspace.run_dir(spec.label, spec.run_id)
     run.mkdir(parents=True, exist_ok=True)
     (run / "runspec.json").write_text(spec_path.read_text(encoding="utf-8"))  # the exact bytes received
-    (run / "provenance.json").write_text(_provenance(spec).model_dump_json(indent=1) + "\n", encoding="utf-8")
+    provenance = _provenance(spec)
+    (run / "provenance.json").write_text(provenance.model_dump_json(indent=1) + "\n", encoding="utf-8")
     print(f"driver: {spec.run_id} — beam {spec.pack}:{spec.win} target {spec.target}", flush=True)
     try:
+        if spec.azimo_sha and provenance.azimo_sha != spec.azimo_sha:
+            raise RuntimeError(f"engine mismatch: this cell is pinned to azimo {spec.azimo_sha[:12]}, the engine checkout is at {provenance.azimo_sha[:12]}")
         from illumina.cli import run_graph
 
         _, state = run_graph(spec.pack, thread_id=spec.run_id, win=spec.win, run_id=spec.run_id)

@@ -40,7 +40,7 @@ def validate_experiment(spec: ExperimentSpec, *, store_root: Path | None = None,
         raise ExperimentError(f"experiment {spec.name!r} cannot run:\n- " + "\n- ".join(problems))
 
 
-def expand(spec: ExperimentSpec, label: str, *, store_root: Path | None = None) -> list[RunSpec]:
+def expand(spec: ExperimentSpec, label: str, *, store_root: Path | None = None, azimo_sha: str = "") -> list[RunSpec]:
     """Expand the spec into one RunSpec per (canary × win × seed), sorted for determinism."""
     cells = []
     for cid in sorted(spec.canaries):
@@ -57,6 +57,7 @@ def expand(spec: ExperimentSpec, label: str, *, store_root: Path | None = None) 
                         win=win,
                         seed=seed,
                         models=spec.models,
+                        azimo_sha=azimo_sha,
                     )
                 )
     return cells
