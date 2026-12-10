@@ -57,3 +57,11 @@ def test_execution_labels_lists_artifact_dirs(monkeypatch, tmp_path):
     (tmp_path / "artifacts" / "exp-1").mkdir(parents=True)
     (tmp_path / "artifacts" / "exp-2").mkdir()
     assert workspace.execution_labels() == ["exp-1", "exp-2"]
+
+
+def test_spec_hash_ignores_list_order():
+    a = ExperimentSpec(name="e", canaries=["cb-a", "cb-b"], wins=["w1", "w2"])
+    b = ExperimentSpec(name="e", canaries=["cb-b", "cb-a"], wins=["w2", "w1"])
+    assert spec_hash(a, "a" * 40, "b" * 40) == spec_hash(b, "a" * 40, "b" * 40)
+    c = ExperimentSpec(name="e", canaries=["cb-a"], wins=["w1", "w2"])
+    assert spec_hash(a, "a" * 40, "b" * 40) != spec_hash(c, "a" * 40, "b" * 40)

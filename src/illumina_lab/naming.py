@@ -26,9 +26,14 @@ from illumina_lab.experiment import ExperimentSpec
 
 
 def spec_hash(spec: ExperimentSpec, azimo_sha: str, training_set_sha: str) -> str:
-    """Return the experiment's identity: sha256 of {canonical spec, azimo pin, store pin}, 12 hex chars."""
+    """Return the experiment's identity: sha256 of {canonical spec, azimo pin, store pin}, 12 hex chars.
+
+    ``canaries`` and ``wins`` are sets to the matrix (expansion sorts them), so they are
+    sorted here too: reordering a list in the file is the same experiment, not a new one.
+    """
+    content = {**spec.model_dump(), "canaries": sorted(spec.canaries), "wins": sorted(spec.wins)}
     blob = json.dumps(
-        {"spec": spec.model_dump(), "azimo": azimo_sha, "training_set": training_set_sha},
+        {"spec": content, "azimo": azimo_sha, "training_set": training_set_sha},
         sort_keys=True,
         separators=(",", ":"),
     )
