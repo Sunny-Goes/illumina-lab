@@ -17,7 +17,7 @@ Verdicts:
                              failure, missing forge, or a vulnerable leg that does not compile).
 
 Example:
-    illumina-lab counterfactual .cache/poc/<run>/<hash>/attempt-1/workspace \
+    illumina-lab counterfactual <workspace>/illumina-cache/beam/<label>/<run_id>/poc/<hash>/attempt-1/workspace \
         --canary-dir canaries/honk/precompile-success-unchecked --bug ecmul-success-unchecked \
         --strip 3 --target-dir lib/target
 """
