@@ -15,9 +15,11 @@ The stages already exist; this module is the one place that calls them in order:
   still prints the plan and names them.
 - **attribute before harvest**, so the facts row carries the verdicts (harvest is
   idempotent per run_id and never replays, D4).
-- **validity, not judgment** (D16): a run that finished without a single scan never
-  hunted. It is marked ``invalid`` in the ledger and re-queues on the next run; the exit
-  code is about every cell holding a valid run, never about caught or missed.
+- **validity, not judgment** (D16): a run that finished without a single scan, or whose
+  scan errored (the engine exits 0 on a dead provider call and reports the hunt as an
+  inconclusive finding), never measured the detector. It is marked ``invalid`` in the
+  ledger and re-queues on the next run; the exit code is about every cell holding a
+  valid run, never about caught or missed.
 
 The engine is resolved once, at the top of :func:`run_experiment`, and handed down — the
 seam where a per-run engine commit plugs in later.
@@ -96,11 +98,25 @@ class ExecutionReport(BaseModel):
         return bool(self.cells) and all(c.status == "valid" for c in self.cells)
 
 
+def invalid_reason(row: facts.FactsRow) -> str:
+    """Return why a finished run measured nothing, or "" when it is valid.
+
+    The engine exits 0 even when the hunt died — a missing provider key, a dropped
+    connection — and still writes a scan record, so "a scan exists" is not enough: the
+    scan must not have errored.
+    """
+    if row.coverage.scans == 0:
+        return "no llm_scan coverage record — the hunt never happened"
+    if row.coverage.errored:
+        return f"the scan errored — {row.coverage.errored}"
+    return ""
+
+
 def status_of(row: facts.FactsRow) -> str:
-    """Classify one harvested run: ``failed`` (no state dump), ``invalid`` (never scanned), else ``valid``."""
+    """Classify one harvested run: ``failed`` (no state dump), ``invalid`` (never hunted, or the hunt errored), else ``valid``."""
     if not row.ok:
         return "failed"
-    return "valid" if row.coverage.scans > 0 else "invalid"
+    return "invalid" if invalid_reason(row) else "valid"
 
 
 def blockers(engine: Path, *, attribute_runs: bool, allow_dirty: bool, check_engine_venv: bool) -> list[str]:
@@ -251,7 +267,7 @@ def run_experiment(
         by_id = {r.run_id: r for r in todo}
         for row in facts.harvest_execution(label):
             if row.run_id in by_id and status_of(row) == "invalid":
-                ledger.record("invalid", by_id[row.run_id], digest, reason="no llm_scan coverage record — the hunt never happened")
+                ledger.record("invalid", by_id[row.run_id], digest, reason=invalid_reason(row))
     return ExecutionReport(**report, cells=outcomes(spec, digest))
 
 
@@ -280,7 +296,7 @@ def print_summary(report: ExecutionReport, out: Callable[[str], None] = print) -
     out(f"summary for spec {report.spec_hash} (best run per cell, across executions):")
     for cell in report.cells:
         findings = ", ".join(f"{n} {status}" for status, n in sorted(cell.findings_by_status.items())) or "none"
-        note = f"  [scan errored: {cell.errored}]" if cell.errored else ""
+        note = f"\n           scan errored: {cell.errored}" if cell.errored else ""
         out(f"  {cell.status.upper():8} {cell.canary} × {cell.win} × s{cell.seed}")
         if cell.status != "not-run":
             out(f"           findings: {findings}; PoC runs: {cell.poc_runs}; attribution: {_attribution_cell(cell, report.attributed, fixes)}{note}")

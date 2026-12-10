@@ -34,7 +34,7 @@ def _canary(store: Path, snapshot: str, *, fix: bool = False) -> None:
 def lab(tmp_path, monkeypatch):
     """A workspace, a canary store, an engine checkout with a pack store, and both pins stubbed."""
     store, engine = tmp_path / "store", tmp_path / "engine"
-    for snapshot in ("snap", "invalid", "fail", "flaky"):
+    for snapshot in ("snap", "invalid", "errored", "fail", "flaky"):
         _canary(store, snapshot)
     _canary(store, "poc", fix=True)
     pack = engine / "store" / "packs" / "honk"
@@ -101,6 +101,15 @@ def test_a_run_that_never_hunted_is_invalid_and_requeues(lab):
     again, _ = _go(path)
     assert len(again.planned) == 1 and "cb-invalid" in again.planned[0] and again.skipped == 1
     assert again.label.endswith("-2")
+
+
+def test_a_run_whose_scan_errored_is_invalid(lab):
+    # found by the first live run: no provider key, the engine exits 0 with an errored scan record
+    path = _spec(lab, ["cb-errored"])
+    report, _ = _go(path)
+    assert not report.ok and report.cells[0].status == "invalid" and "Connection error" in report.cells[0].errored
+    assert "scan errored" in ledger.state_by_run()[report.cells[0].run_id]["reason"]
+    assert len(_go(path)[0].planned) == 1  # and it re-queues
 
 
 def test_a_failed_cell_is_reported_and_retried(lab):

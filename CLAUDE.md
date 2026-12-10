@@ -102,7 +102,7 @@ Status docs can lag the code: the "Status" section of `docs/plans/v0.md` is the 
 
 Recorded-failed PoCs are never replayed (`not-a-valid-exploit` by the pipeline's own record); a PoC recorded successful that does not reproduce its win on the vulnerable replay is `error`, never a quiet attribution.
 
-**Experiments are data, tests are code (D16).** Experiment specs assert nothing. Live tests assert run *validity* (a coverage record exists: `CoverageFacts.scans > 0`), never caught/missed.
+**Experiments are data, tests are code (D16).** Experiment specs assert nothing. Live tests assert run *validity*, never caught/missed. Valid means a scan record exists **and did not error** (`run.invalid_reason`): the engine exits 0 when the provider call dies (missing key, dropped connection) and still writes an `llm_scan` record with `errored` set, so `scans > 0` alone passes on a run that never reached a model.
 
 **Dedupe and resume (D5/D10/D25).** Rerunning the same spec skips cells that have a run whose *state* is `finished`; the dedupe key is (spec hash, canary, win, seed), not run_id. A run's state is its latest lifecycle event: `attributed` is an annotation and is skipped (`ledger.state_by_run`), and `invalid` (finished but never hunted) re-queues the cell like a failure. Read returncode/duration from `ledger.outcome_by_run`, not the latest row. A rerun mints a new label, so one spec's results span labels — read by spec hash, as `run.outcomes` does. The spec hash sorts `canaries`/`wins`. Repeats come from `seeds`, never from rerunning.
 
