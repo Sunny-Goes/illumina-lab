@@ -162,3 +162,25 @@ def test_cli_attribute_dry_run_replays_nothing(ws, store, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert rc == 0 and calls == []
     assert "run-1 [cb-snap]: to judge against 1 fix-carrying bug" in out
+
+
+def test_a_failure_midway_keeps_the_runs_already_judged(ws, store, monkeypatch):
+    # issue #16: run-1 used to be marked attributed in the ledger while its rows were still in memory
+    _make_run(ws, "exp-x-20261109-1", "run-1")
+    _make_run(ws, "exp-x-20261109-1", "run-2")
+    seen = []
+
+    def flaky_run(workspace, **kwargs):
+        seen.append(str(workspace))
+        if "run-2" in str(workspace) and sum("run-2" in s for s in seen) == 1:
+            raise OSError("replay blew up")
+        return {"result": "win" if kwargs.get("patch") is None else "fail"}
+
+    monkeypatch.setattr(attribute.replay, "run", flaky_run)
+    with pytest.raises(OSError):
+        attribute.attribute_execution("exp-x-20261109-1")
+    assert [r["run_id"] for r in attribute.read_attributions()] == ["run-1"]  # judged, logged, and marked — in that order
+    results = attribute.attribute_execution("exp-x-20261109-1")  # the retry judges only what is missing
+    assert [r["run_id"] for r in results] == ["run-2"]
+    assert sorted(run_id for run_id, _ in attribute.latest_attributions()) == ["run-1", "run-2"]
+
