@@ -69,7 +69,7 @@ def harvest_run(label: str, run_id: str, *, now: datetime | None = None) -> Fact
     runspec = _read_json(run_dir / "runspec.json")
     provenance = _read_json(run_dir / "provenance.json")
     run_json = _read_json(workspace.illumina_cache() / "beam" / label / run_id / "run.json")
-    latest = ledger.latest_by_run().get(run_id, {})
+    latest = ledger.outcome_by_run().get(run_id) or ledger.latest_by_run().get(run_id, {})
 
     findings = state.get("findings", [])
     by_status: dict[str, int] = {}
