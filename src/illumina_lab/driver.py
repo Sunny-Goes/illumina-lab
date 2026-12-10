@@ -74,6 +74,20 @@ def stamp_env(spec: Any) -> dict[str, str]:
     return env
 
 
+def apply_env(spec: Any) -> None:
+    """Make the process env the run's: drop inherited model choices, then stamp the RunSpec's.
+
+    The engine resolves ``ILLUMINA_MODEL_<ROLE>`` then ``ILLUMINA_MODEL`` from the
+    environment, and the runner passes the operator's shell through. A model variable
+    left over from an earlier session would silently choose the model of a spec that
+    names none, under the spec hash that means "engine default" — so the spec is the
+    only source: what it does not set is unset.
+    """
+    for name in [k for k in os.environ if k == "ILLUMINA_MODEL" or k.startswith("ILLUMINA_MODEL_")]:
+        del os.environ[name]
+    os.environ.update(stamp_env(spec))
+
+
 def _default(o: Any) -> Any:
     """Serialize the final state's leaves: pydantic models, dataclasses, Paths, sets; else str."""
     from pydantic import BaseModel
@@ -97,7 +111,7 @@ def main(argv: list[str]) -> int:
     spec_path = Path(argv[0])
     spec = RunSpec(**json.loads(spec_path.read_text(encoding="utf-8")))
 
-    os.environ.update(stamp_env(spec))  # before any illumina import — the engine reads env at import time
+    apply_env(spec)  # before any illumina import — the engine reads env at import time
 
     run = workspace.run_dir(spec.label, spec.run_id)
     run.mkdir(parents=True, exist_ok=True)
