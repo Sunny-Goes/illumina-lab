@@ -72,6 +72,20 @@ def test_stamp_env_omits_an_unset_default_model():
     assert "ILLUMINA_MODEL_BUILD" not in env
 
 
+def test_inherited_model_variables_never_reach_the_beam(tmp_path, monkeypatch):
+    # issue #14: a shell that still exports a model must not choose it for a spec that names none
+    monkeypatch.setenv("ILLUMINA_MODEL", "openai:left-over-from-another-session")
+    monkeypatch.setenv("ILLUMINA_MODEL_DETECT", "openai:left-over-role")
+    monkeypatch.setenv("ILLUMINA_MAX_TOKENS", "4096")  # not a model choice: passes through
+    driver.apply_env(SPEC.model_copy(update={"models": ModelConfig()}))
+    assert "ILLUMINA_MODEL" not in os.environ and "ILLUMINA_MODEL_DETECT" not in os.environ
+    assert os.environ["ILLUMINA_MAX_TOKENS"] == "4096"
+    monkeypatch.setenv("ILLUMINA_MODEL_DETECT", "openai:left-over-role")
+    driver.apply_env(SPEC)  # default + build set by the spec; the inherited detect override is dropped
+    assert os.environ["ILLUMINA_MODEL"] == "anthropic:claude-sonnet-4-6"
+    assert os.environ["ILLUMINA_MODEL_BUILD"] == "openai:mimo-v2-flash" and "ILLUMINA_MODEL_DETECT" not in os.environ
+
+
 def test_main_dumps_state(tmp_path):
     _fake_illumina(state={"findings": [{"status": "confirmed"}], "poc": Path("x")})
     spec_path = tmp_path / "spec.json"
