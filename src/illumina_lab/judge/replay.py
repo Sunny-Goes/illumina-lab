@@ -15,8 +15,8 @@ no third-party deps — host forge (ILLUMINA_FORGE, else forge on PATH, else
 ~/.foundry/bin/forge), python 3.11+.
 
 Examples:
-    tools/replay.py .cache/beam/<run>/poc/<hash>/attempt-1/workspace
-    tools/replay.py <workspace> --patch fixes/ecmul-success-unchecked.patch \
+    illumina-lab replay <workspace>/illumina-cache/beam/<label>/<run_id>/poc/<hash>/attempt-1/workspace
+    illumina-lab replay <workspace> --patch fixes/ecmul-success-unchecked.patch \
         --strip 3 --target-dir lib/target
 
 The patch paths are repo-relative (a/barretenberg/sol/src/honk/utils.sol).
@@ -29,7 +29,8 @@ Output: one JSON object {result, returncode, command, workdir, log} on stdout;
 result is "win" (exit 0), "fail" (test failures with a clean build), "build-error"
 (the workspace does not compile — distinguished from "fail" so a patch that breaks
 compilation never reads as the exploit dying), or "error" (timeout, missing forge,
-patch failure). The full forge log is preserved next to the scratch copy.
+patch failure). The scratch copy and its forge log are deleted afterwards unless
+--keep is given; the returned workdir and log paths only exist with --keep.
 """
 
 from __future__ import annotations

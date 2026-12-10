@@ -8,7 +8,7 @@ the metric must not change the experiment's identity, so there is no fitness
 field here (D4).
 
 One matrix cell = one :class:`RunSpec`: self-contained and serializable (D12),
-the Runner's currency (PR 4). It carries the CanaryPointer's binding
+the Runner's currency. It carries the CanaryPointer's binding
 (pack/target) and never ground truth (D20).
 """
 
@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from illumina_lab.canaries.models import _kebab
 
-#: azimo's model roles (ILLUMINA_MODEL_<ROLE>) — keep in sync with azimo's core/llm.py.
+#: azimo's model roles (ILLUMINA_MODEL_<ROLE>) — keep in sync with azimo's role tuple (``_ROLES`` in ``core/beam/nodes.py``).
 ROLES = ("detect", "decide", "plan", "build", "check", "assess")
 
 

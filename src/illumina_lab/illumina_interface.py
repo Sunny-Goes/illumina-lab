@@ -3,7 +3,7 @@
 The engine's repo is azimo, its package is illumina; this module resolves both
 into the lab's vocabulary. The pin mechanics are git's (the submodule gitlink
 at ``vendor/azimo``); this module is path resolution and pin reading: the
-checkout, its pack store, its venv python (the driver's interpreter, PR 4), and
+checkout, its pack store, its venv python (the driver's interpreter), and
 ``pin_sha`` for the SHAs that ride every experiment's identity (D10). No lab
 code imports illumina in-process — the engine runs in its own locked venv
 (D9); this module only knows where the files are.
@@ -28,7 +28,7 @@ def store() -> Path:
 
 
 def python() -> Path:
-    """Return the engine venv's interpreter — the driver's python (PR 4)."""
+    """Return the engine venv's interpreter — the driver's python."""
     return root() / ".venv" / "bin" / "python"
 
 

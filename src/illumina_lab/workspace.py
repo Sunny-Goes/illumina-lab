@@ -21,8 +21,10 @@ Layout:
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
+from typing import Any
 
 ENV_VAR = "ILAB_WORKSPACE"
 
@@ -81,3 +83,11 @@ def execution_labels() -> list[str]:
     """Return the existing execution labels (artifact dir names) — the label minter's taken-set."""
     root = workspace_root() / "artifacts"
     return sorted(d.name for d in root.iterdir() if d.is_dir()) if root.is_dir() else []
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    """Read one JSON artifact; absent or malformed reads as empty — readers of run artifacts never die on a partial run."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}

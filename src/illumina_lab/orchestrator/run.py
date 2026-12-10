@@ -168,7 +168,7 @@ def execute(runner: Runner, runs: list[RunSpec], spec: str, *, parallel: int, ou
     return results
 
 
-def complete(digest: str, *, attribute_runs: bool) -> int:
+def complete(digest: str, *, attribute_runs: bool, now: datetime | None = None) -> int:
     """Attribute and harvest every run of this spec not yet harvested; return how many rows were new.
 
     Covers every execution label the ledger holds for the spec, so the tail of an
@@ -180,8 +180,8 @@ def complete(digest: str, *, attribute_runs: bool) -> int:
     new = 0
     for label in labels:
         if attribute_runs:
-            attribute.attribute_execution(label)
-        for row in facts.harvest_execution(label):
+            attribute.attribute_execution(label, now=now)
+        for row in facts.harvest_execution(label, now=now):
             new += 1
             if status_of(row) == "invalid" and ledger.state_by_run().get(row.run_id, {}).get("event") == "finished":
                 ledger.record_event(
@@ -196,7 +196,16 @@ def complete(digest: str, *, attribute_runs: bool) -> int:
 
 
 def outcomes(spec: ExperimentSpec, digest: str) -> list[CellOutcome]:
-    """Return every cell's best harvested run under this spec hash — across all its executions."""
+    """Return every cell's best harvested run under this spec hash — across all its executions.
+
+    Verdicts come from the attributions log's latest row per PoC, so a re-attribution
+    (new fix patches, ``attribute --force``) or an attribution done after a
+    ``--no-attribute`` harvest shows here; the facts row's frozen copy is the fallback
+    for runs the log does not hold.
+    """
+    judged: dict[str, list[str]] = {}
+    for (run_id, _poc), row in attribute.latest_attributions().items():
+        judged.setdefault(run_id, []).append(row.get("verdict", "?"))
     best: dict[tuple[str, str, int], facts.FactsRow] = {}
     for row in facts.read_facts():
         if row.spec != digest:
@@ -222,7 +231,7 @@ def outcomes(spec: ExperimentSpec, digest: str) -> list[CellOutcome]:
                         run_id=row.run_id,
                         findings_by_status=row.findings_by_status,
                         poc_runs=len(row.poc_runs),
-                        verdicts=[a.get("verdict", "?") for a in row.attributions],
+                        verdicts=judged.get(row.run_id) or [a.get("verdict", "?") for a in row.attributions],
                         errored=row.coverage.errored,
                     )
                 )
@@ -256,7 +265,7 @@ def run_experiment(
         raise ExperimentError(f"experiment {spec.name!r} cannot run:\n- " + "\n- ".join(blocked))
 
     if not dry_run:  # finish what an earlier execution left behind, before planning: its invalid runs re-queue now
-        recovered = complete(digest, attribute_runs=attribute_runs)
+        recovered = complete(digest, attribute_runs=attribute_runs, now=now)
         if recovered:
             out(f"completed {recovered} run(s) an earlier execution finished but never harvested")
 
@@ -311,11 +320,11 @@ def run_experiment(
             + "\n",
             encoding="utf-8",
         )
-        runner = runner or LocalRunner(max_parallel=parallel, timeout_s=timeout_from_env(), python=engine / ".venv" / "bin" / "python")
+        runner = runner or LocalRunner(timeout_s=timeout_from_env(), python=engine / ".venv" / "bin" / "python")
         execute(runner, todo, digest, parallel=parallel, out=out)
         if attribute_runs:
             out("attributing PoCs against the canaries' fix patches…")
-        complete(digest, attribute_runs=attribute_runs)
+        complete(digest, attribute_runs=attribute_runs, now=now)
     return ExecutionReport(**report, cells=outcomes(spec, digest))
 
 
