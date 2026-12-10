@@ -84,7 +84,7 @@ def attribute_execution(
         run_id = run_artifacts.name
         if run_id in attributed or _unfinished(run_artifacts, states):
             continue
-        runspec = _read_json(run_artifacts / "runspec.json")
+        runspec = workspace.read_json(run_artifacts / "runspec.json")
         canary_id = runspec.get("canary_id", "")
         cache_run = workspace.illumina_cache() / "beam" / label / run_id
         if not canary_id or not cache_run.is_dir():
@@ -137,14 +137,6 @@ def _attributed_run_ids() -> set[str]:
     from_log = {row["run_id"] for row in read_attributions()}
     from_ledger = {row["run_id"] for row in ledger.events() if row["event"] == "attributed"}
     return from_log | from_ledger
-
-
-def _read_json(path: Path) -> dict:
-    """Read one JSON artifact; absent or malformed reads as empty (attribution never dies on a partial run)."""
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
 
 
 def discover_pocs(run_dir: Path) -> list[dict]:
@@ -236,7 +228,7 @@ def _print_execution_plan(label: str) -> int:
         if not run_artifacts.is_dir():
             continue
         run_id = run_artifacts.name
-        runspec = _read_json(run_artifacts / "runspec.json")
+        runspec = workspace.read_json(run_artifacts / "runspec.json")
         canary_id = runspec.get("canary_id", "?")
         if _unfinished(run_artifacts, states):
             status = f"{_unfinished(run_artifacts, states)} — skipped"
@@ -268,7 +260,7 @@ def _print_record(record: dict) -> None:
     print(f"    workspace:  {record['workspace']}")
 
 
-def _print_execution_results(label: str, results: list[dict]) -> int:
+def _print_execution_results(results: list[dict]) -> int:
     """Print per-run verdicts and the tally; exit 1 when nothing confirmed."""
     n_pocs = 0
     confirmed: list[str] = []
@@ -309,7 +301,7 @@ def main(argv: list[str] | None = None) -> int:
             return _print_execution_plan(args.label)
         print(f"attributing execution {args.label} (strip={strip}, target-dir={target_dir})")
         results = attribute_execution(args.label, force=args.force, strip=strip, target_dir=target_dir, timeout=args.timeout)
-        return _print_execution_results(args.label, results)
+        return _print_execution_results(results)
 
     if not args.run_dir or not args.canary_dir:
         p.error("single-run mode needs run_dir and --canary-dir (or use --label for an execution)")

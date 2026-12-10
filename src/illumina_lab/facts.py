@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -65,10 +64,10 @@ class FactsRow(BaseModel):
 def harvest_run(label: str, run_id: str, *, now: datetime | None = None) -> FactsRow:
     """Assemble one run's facts row from its artifacts (state dump, runspec, provenance, azimo's run.json, ledger)."""
     run_dir = workspace.run_dir(label, run_id)
-    state = _read_json(run_dir / "state.json")
-    runspec = _read_json(run_dir / "runspec.json")
-    provenance = _read_json(run_dir / "provenance.json")
-    run_json = _read_json(workspace.illumina_cache() / "beam" / label / run_id / "run.json")
+    state = workspace.read_json(run_dir / "state.json")
+    runspec = workspace.read_json(run_dir / "runspec.json")
+    provenance = workspace.read_json(run_dir / "provenance.json")
+    run_json = workspace.read_json(workspace.illumina_cache() / "beam" / label / run_id / "run.json")
     latest = ledger.outcome_by_run().get(run_id) or ledger.latest_by_run().get(run_id, {})
 
     findings = state.get("findings", [])
@@ -93,7 +92,7 @@ def harvest_run(label: str, run_id: str, *, now: datetime | None = None) -> Fact
         findings_by_status=by_status,
         poc_inputs=len(state.get("poc_inputs", [])),
         poc_runs=state.get("poc_runs", []),
-        attributions=_read_json(workspace.illumina_cache() / "beam" / label / run_id / "attribution.json").get("records", []),
+        attributions=workspace.read_json(workspace.illumina_cache() / "beam" / label / run_id / "attribution.json").get("records", []),
         coverage=_coverage_facts(_coverage_entries(state)),
         models=run_json.get("models", {}),
         harvested_at=harvested,
@@ -134,14 +133,6 @@ def _coverage_facts(entries: list[dict]) -> CoverageFacts:
     )
 
 
-def _read_json(path: Path) -> dict[str, Any]:
-    """Read one JSON artifact; absent or malformed reads as empty (harvest never dies on a partial run)."""
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-
-
 def read_facts() -> list[FactsRow]:
     """Read every facts row, in append order; empty when no facts log exists yet."""
     path = workspace.facts_path()
@@ -150,13 +141,13 @@ def read_facts() -> list[FactsRow]:
     return [FactsRow(**json.loads(line)) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def harvest_execution(label: str) -> list[FactsRow]:
+def harvest_execution(label: str, *, now: datetime | None = None) -> list[FactsRow]:
     """Harvest every run of one execution into facts.jsonl — idempotent per run_id. Returns the new rows."""
     root = workspace.artifacts_dir(label)
     if not root.is_dir():
         return []
     known = {row.run_id for row in read_facts()}
-    new = [harvest_run(label, d.name) for d in sorted(root.iterdir()) if d.is_dir() and d.name not in known]
+    new = [harvest_run(label, d.name, now=now) for d in sorted(root.iterdir()) if d.is_dir() and d.name not in known]
     if new:
         path = workspace.facts_path()
         path.parent.mkdir(parents=True, exist_ok=True)

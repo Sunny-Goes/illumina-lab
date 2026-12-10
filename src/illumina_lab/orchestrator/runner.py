@@ -4,10 +4,9 @@ A Runner takes a RunSpec and returns a handle; ``wait`` resolves it to a
 RunResult. LocalRunner spawns the driver under azimo's interpreter
 (``illumina_interface.python()``) with the lab's ``src`` on PYTHONPATH — the
 D9 bridge — tees stdout/stderr to ``driver.log``, and records the ledger
-events (submitted → running → finished/failed). ``max_parallel`` caps
-concurrency (default 1: serial, rate-limit-friendly); reaping is FIFO, so a
-slow head blocks the cap — v0 accepts this; fair scheduling is the
-RemoteRunner's problem (D12).
+events (submitted → running → finished/failed). A Runner launches and resolves
+single runs; the pool that caps concurrency and reaps whichever run ends first
+is ``orchestrator.run.execute``, which works over any Runner (D12).
 """
 
 from __future__ import annotations
@@ -84,7 +83,6 @@ class LocalRunner:
 
     def __init__(
         self,
-        max_parallel: int = 1,
         timeout_s: float | None = DEFAULT_TIMEOUT_S,
         *,
         python: Path | None = None,
@@ -97,7 +95,6 @@ class LocalRunner:
         (not from reaping — a queued run's clock is already ticking); ``None``
         disables the timeout entirely.
         """
-        self.max_parallel = max_parallel
         self.timeout_s = timeout_s
         self.python = python or illumina_interface.python()
         self.module = module
@@ -152,17 +149,3 @@ class LocalRunner:
         ok = returncode == 0 and (run_dir / "state.json").is_file()
         ledger.record("finished" if ok else "failed", run, handle.spec, returncode=returncode, duration_s=round(duration, 1))
         return RunResult(run_id=run.run_id, ok=ok, returncode=returncode, duration_s=round(duration, 1), dir=str(run_dir))
-
-    def run_all(self, runs: list[RunSpec], spec: str) -> list[RunResult]:
-        """Run every cell under the concurrency cap; results in submission order."""
-        results: dict[str, RunResult] = {}
-        active: list[RunHandle] = []
-        for run in runs:
-            while len(active) >= self.max_parallel:
-                done = self.wait(active.pop(0))  # FIFO reap — a slow head blocks the cap (v0)
-                results[done.run_id] = done
-            active.append(self.submit(run, spec))
-        for handle in active:
-            result = self.wait(handle)
-            results[result.run_id] = result
-        return [results[r.run_id] for r in runs]

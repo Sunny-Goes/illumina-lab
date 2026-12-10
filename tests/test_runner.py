@@ -79,13 +79,3 @@ def test_timeout_from_env(monkeypatch):
     assert timeout_from_env() is None
     monkeypatch.setenv("ILAB_RUN_TIMEOUT_S", "garbage")
     assert timeout_from_env() == DEFAULT_TIMEOUT_S
-
-
-def test_run_all_respects_the_cap(runner, tmp_path, monkeypatch):
-    markers = tmp_path / "markers.txt"
-    monkeypatch.setenv("FAKE_DRIVER_MARKERS", str(markers))
-    cells = [_run(f"r-{i}") for i in range(3)]
-    results = runner.run_all(cells, SPECHASH)
-    assert [r.run_id for r in results] == ["r-0", "r-1", "r-2"]  # submission order
-    lines = markers.read_text().splitlines()
-    assert lines == [x for i in range(3) for x in (f"start r-{i}", f"end r-{i}")]  # strictly serial

@@ -138,6 +138,28 @@ def test_parallel_runs_are_timed_and_reaped_on_their_own(lab):
     assert "cb-snap" in ended[0] and "cb-doze" in ended[1]  # the short run is reaped first
 
 
+def test_the_pool_respects_the_cap(lab, tmp_path, monkeypatch):
+    markers = tmp_path / "markers.txt"
+    monkeypatch.setenv("FAKE_DRIVER_MARKERS", str(markers))
+    _go(_spec(lab, ["cb-snap"], seeds=3), attribute_runs=False)  # parallel 1: strictly serial
+    lines = markers.read_text().splitlines()
+    assert [line.split()[0] for line in lines] == ["start", "end"] * 3
+
+
+def test_the_summary_reads_the_latest_judgment(lab, monkeypatch):
+    # harvested without attribution, judged later: the frozen facts row has no verdicts, the log does
+    path = _spec(lab, ["cb-poc"])
+    first, _ = _go(path, attribute_runs=False)
+    assert first.cells[0].verdicts == []
+    monkeypatch.setattr(attribute.replay, "run", lambda workspace, **kw: {"result": "win" if kw.get("patch") is None else "fail"})
+    attribute.attribute_execution(first.label)
+    assert _go(path)[0].cells[0].verdicts == ["confirmed:b1"]
+    monkeypatch.setattr(attribute.replay, "run", lambda workspace, **kw: {"result": "win"})
+    attribute.attribute_execution(first.label, force=True)  # new ground truth: the fix no longer kills it
+    assert _go(path)[0].cells[0].verdicts == ["candidate-new-bug"]
+    assert facts.read_facts()[0].attributions == []  # the facts row is not rewritten
+
+
 def test_a_failed_cell_is_reported_and_retried(lab):
     path = _spec(lab, ["cb-fail"])
     report, lines = _go(path)
