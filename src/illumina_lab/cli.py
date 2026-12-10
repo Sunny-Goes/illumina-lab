@@ -5,6 +5,8 @@ Subcommands dispatch to their own argparse mains, so each owns its flags and
 
 - ``run``            — run one experiment file end to end: plan, execute the pending cells, attribute,
                        harvest, summarise (``--dry-run`` prints the plan);
+- ``score``          — score one experiment from what is already recorded (strict recall: bugs caught
+                       over bugs the lab can judge); no beams, no replays;
 - ``replay``         — replay a persisted PoC workspace on a scratch copy, optionally patched;
 - ``counterfactual`` — replay the same PoC on the vulnerable and the fixed target and print
                        the pair verdict (confirmed / not-specific / not-a-valid-exploit /
@@ -19,11 +21,12 @@ from __future__ import annotations
 
 import sys
 
+from illumina_lab import score
 from illumina_lab.canaries import certify
 from illumina_lab.judge import attribute, counterfactual, replay
 from illumina_lab.orchestrator import run
 
-_COMMANDS = {"run": run.main, "replay": replay.main, "counterfactual": counterfactual.main, "attribute": attribute.main, "certify": certify.main}
+_COMMANDS = {"run": run.main, "score": score.main, "replay": replay.main, "counterfactual": counterfactual.main, "attribute": attribute.main, "certify": certify.main}
 
 
 def main(argv: list[str] | None = None) -> int:

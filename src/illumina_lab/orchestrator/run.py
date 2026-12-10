@@ -42,7 +42,7 @@ from typing import Callable
 
 from pydantic import BaseModel, ConfigDict
 
-from illumina_lab import facts, identity, naming, sources, workspace
+from illumina_lab import facts, identity, naming, score, sources, workspace
 from illumina_lab import illumina_interface as illumina
 from illumina_lab.canaries.loader import load_canary
 from illumina_lab.canaries.models import RegistryError
@@ -409,14 +409,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--training-set", metavar="COMMIT|BRANCH|DIR", help="the canary store to judge against: a commit, a branch, or a directory (default: the submodule pin)")
     args = p.parse_args(argv)
     try:
-        report = run_experiment(
-            args.experiment,
+        experiment = identity.from_file(args.experiment, azimo=args.azimo, training_set=args.training_set)
+        report = run_identified(
+            experiment,
             parallel=args.parallel,
             attribute_runs=not args.no_attribute,
             dry_run=args.dry_run,
             allow_dirty=args.allow_dirty,
-            azimo=args.azimo,
-            training_set=args.training_set,
         )
     except (ExperimentError, RegistryError, RuntimeError, sources.SourceError) as e:
         print(f"illumina-lab run: {e}")
@@ -424,6 +423,7 @@ def main(argv: list[str] | None = None) -> int:
     if report.dry_run:
         return 2 if report.blockers else 0
     print_summary(report)
+    print(score.headline(score.score_experiment(experiment)) + f"   (details: illumina-lab score {report.spec_hash})")
     return 0 if report.ok else 1
 
 
