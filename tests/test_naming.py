@@ -65,3 +65,26 @@ def test_spec_hash_ignores_list_order():
     assert spec_hash(a, "a" * 40, "b" * 40) == spec_hash(b, "a" * 40, "b" * 40)
     c = ExperimentSpec(name="e", canaries=["cb-a"], wins=["w1", "w2"])
     assert spec_hash(a, "a" * 40, "b" * 40) != spec_hash(c, "a" * 40, "b" * 40)
+
+
+def test_too_long_names_only_the_oversized_ids():
+    from illumina_lab.naming import MAX_RUN_ID, too_long
+
+    assert too_long(["a" * MAX_RUN_ID]) == []
+    assert too_long(["ok", "b" * (MAX_RUN_ID + 1)]) == [f"{'b' * (MAX_RUN_ID + 1)} ({MAX_RUN_ID + 1} characters)"]
+
+
+def test_the_run_id_cap_matches_the_pinned_engine():
+    # pin-drift tripwire: the cap is the engine's rule, copied; a moved pin must not silently change it
+    import re
+    from pathlib import Path
+
+    from illumina_lab.naming import MAX_RUN_ID
+
+    store = Path(__file__).resolve().parents[1] / "vendor" / "azimo" / "src" / "illumina" / "core" / "beam" / "store.py"
+    if not store.is_file():
+        pytest.skip("azimo submodule not initialized")
+    m = re.search(r"_SUPPLIED_RUN_ID = re\.compile\(r\"\[A-Za-z0-9\]\[A-Za-z0-9\._-\]\{0,(\d+)\}\"\)", store.read_text())
+    assert m, "the engine's run-id rule moved or changed shape — re-read it and update naming.MAX_RUN_ID"
+    assert int(m.group(1)) + 1 == MAX_RUN_ID
+

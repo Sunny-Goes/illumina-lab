@@ -24,6 +24,16 @@ from typing import Iterable
 
 from illumina_lab.experiment import ExperimentSpec
 
+#: The engine's cap on a supplied run id (azimo ``core/beam/store.py``: one path segment,
+#: at most this many characters). Lab run ids embed the label, the canary and the win, so
+#: they get long; the lab checks before spawning what the engine would reject at ingest.
+MAX_RUN_ID = 128
+
+
+def too_long(run_ids: Iterable[str]) -> list[str]:
+    """Return the run ids the engine would reject for length, each with its size — empty when all fit."""
+    return [f"{r} ({len(r)} characters)" for r in run_ids if len(r) > MAX_RUN_ID]
+
 
 def spec_hash(spec: ExperimentSpec, azimo_sha: str, training_set_sha: str) -> str:
     """Return the experiment's identity: sha256 of {canonical spec, azimo pin, store pin}, 12 hex chars.

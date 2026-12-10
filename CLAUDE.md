@@ -131,6 +131,7 @@ Recorded-failed PoCs are never replayed (`not-a-valid-exploit` by the pipeline's
 - Ruff with pydocstyle **google** convention and `D401`: every public function and module has an imperative-mood docstring. Module docstrings explain *why* and cite the governing D-numbers. Tests are exempt from `D`/`UP`. Line length is unchecked (`E501` ignored).
 - Pydantic models are `frozen=True`. Models parsed from authored input (`CanaryPointer`, `BugEntry`, `BugSite`, `ExperimentSpec`, `ModelConfig`, `RunSpec`) also set `extra="forbid"` so stray keys fail loudly; a `canary.json` carrying a `bugs` key is rejected on purpose.
 - Errors are typed per layer (`RegistryError`, `ExperimentError`) and name the offending file/entry; validators collect *every* problem before raising.
+- Run ids must fit the engine's 128-character cap (`naming.MAX_RUN_ID`, copied from azimo's `core/beam/store.py` and guarded by a tripwire test); `run` refuses an oversized matrix before spawning. The smoke experiments sit at about 122, so keep experiment names short.
 - ids (canary, pack, target, win, bug, experiment name) are kebab-case `[a-z0-9-]+` and pins are full 40-hex SHAs; both are enforced by validators because they become path and ledger components.
 
 ## Docs bookkeeping

@@ -262,6 +262,12 @@ def run_experiment(
 
     label = naming.execution_label(spec, azimo_sha, training_set_sha, now=now, existing=workspace.execution_labels())
     cells = expand(spec, label)
+    oversized = naming.too_long(c.run_id for c in cells)
+    if oversized:  # the engine rejects these at ingest, after the ledger already says "running" — refuse first
+        raise ExperimentError(
+            f"experiment {spec.name!r} cannot run: {len(oversized)} run id(s) exceed the engine's {naming.MAX_RUN_ID}-character limit "
+            f"(shorten the experiment name, which rides every run id):\n- " + "\n- ".join(oversized)
+        )
     todo = ledger.pending(cells, digest)
     report = {
         "name": spec.name,
