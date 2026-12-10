@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 illumina-lab is the evaluation harness for **illumina** (repo `Sunny-Goes/azimo`, Python package `illumina`), a smart-contract auditing engine. The lab runs illumina "beams" against **canaries** (codebases pinned at a commit with known, documented bugs), harvests each run into **facts**, and judges which planted bugs a run actually caught. The engine under test and the ground truth both live in pinned git submodules under `vendor/`; this repo holds only the glue.
 
-Vocabulary used everywhere in code and docs: canary, beam (one pack × one win condition), run matrix (canary × win × seed), facts, fitness, folds. Decisions are numbered **D1–D26** in `docs/decisions.md` and cited by number in docstrings; read the relevant D-entry before changing behavior it governs.
+Vocabulary used everywhere in code and docs: canary, beam (one pack × one win condition), run matrix (canary × win × seed), facts, fitness, folds. Decisions are numbered **D1–D27** in `docs/decisions.md` and cited by number in docstrings; read the relevant D-entry before changing behavior it governs.
 
 ## Commands
 
@@ -32,6 +32,7 @@ uv run ruff check .
 # the console script
 uv run illumina-lab run experiments/honk-smoke.json [--dry-run] [--parallel N] [--no-attribute] [--allow-dirty]             # one experiment file, end to end
 uv run illumina-lab run <exp.json> --azimo <sha|branch|dir> --training-set <sha|branch|dir>                                # on another engine / canary store (D26)
+uv run illumina-lab score <exp.json | spec-hash> [--azimo X --training-set Y] [--fitness strict-recall] [--json]            # score recorded results; runs nothing (D27)
 uv run illumina-lab replay <workspace> [--patch P --strip 3 --target-dir lib/target]
 uv run illumina-lab counterfactual <workspace> --canary-dir <dir> --bug <id> --strip 3 --target-dir lib/target
 uv run illumina-lab attribute <beam-run-dir> --canary-dir <dir> --strip 3 --target-dir lib/target [--no-write] [--json]   # single run
@@ -43,6 +44,7 @@ Each subcommand owns its argparse (`illumina-lab <sub> --help`). Things the help
 
 - `run` exits 0 when every cell holds a valid run, 1 otherwise, 2 when it cannot run; caught/missed never affects it (D25). `--dry-run` writes nothing and exits 2 if something (missing engine venv, missing forge, a dirty vendor checkout) would block a real run. Rerunning the same file is how failed and invalid cells are retried.
 - `--azimo` / `--training-set` default to the submodule pins. A branch is fetched and resolved to its remote head at that moment; only the SHA is recorded, so the same command on another day can be a different experiment. A named commit is checked out under `$ILAB_WORKSPACE/checkouts/<repo>/<sha>/` (a git worktree of the submodule's repository, so the submodule must be initialized) and, for the engine, gets its own venv via `uv sync --frozen` on the first real run. Even `--dry-run` creates that checkout. A directory is used as it stands and is never installed into.
+- `score` exits 0 whenever a score was produced, whatever its value, and 2 when it could not be. With a file it needs the same `--azimo` / `--training-set` the experiment was run with (they are part of the identity); a spec hash already names both. Bugs are read from the canary store at the experiment's own training-set commit.
 - `--strip` / `--target-dir` default to `1` / `.` for `replay`, `counterfactual` and single-run `attribute`, but azimo PoC workspaces materialize the target at `lib/target` rooted at a subtree, so real workspaces need `--strip 3 --target-dir lib/target`. `attribute --label` already defaults to those values.
 - `attribute --label` skips runs that did not finish (an `error.json`, or a ledger state of failed/running, which covers timeouts and live beams) and runs already judged; `--force` re-attributes (how new fix patches reach old runs); `--dry-run` prints the plan and replays nothing.
 - Single-run `attribute` exits 1 unless at least one verdict is `confirmed*`, so a non-zero exit is not necessarily a harness failure.
@@ -64,6 +66,11 @@ The submodule pins are the **default** engine and canary store, not the only one
 
 ```
 experiment.py      ExperimentSpec (name/canaries/wins/seeds/models — NO fitness field, D4/D16) → RunSpec (one cell)
+identity.py        Experiment = spec + engine/store commits → spec hash; from_file (run, score) / from_hash (readers,
+                   via execution.json)
+validity.py        status_of / invalid_reason: did a run measure the detector at all (run and score both filter on it)
+fitness/           the registry of pure functions ScoreInput → Score (D4, D27); strict_recall.py is the first
+score.py           `illumina-lab score`: gather(facts by spec hash, latest verdicts, judged runs, bugs) → fitness
 sources.py         run inputs → checkouts: resolve(name, commit|branch|dir|None) → Checkout(root, sha, managed);
                    the checkout cache, per-commit engine venvs, activated() (D26)
 naming.py          spec_hash(spec, azimo_sha, training_set_sha) = exp identity (sha12)
@@ -85,11 +92,11 @@ judge/             replay.py (scratch-copy forge replay → win/fail/build-error
                    counterfactual.py (vulnerable vs fixed replay → verdict table)
                    attribute.py (attribute_run: every PoC × every fix-carrying bug → attribution.json;
                    attribute_execution: every finished run of a label → attributions.jsonl + `attributed` event)
-cli.py             `illumina-lab` dispatch: run / replay / counterfactual / attribute / certify
+cli.py             `illumina-lab` dispatch: run / score / replay / counterfactual / attribute / certify
 workspace.py       the ONLY module that knows where the lab persists (D15)
 ```
 
-Not yet built (v0 PRs 8 and 10 in `docs/plans/v0.md`): the fitness registry (`fitness/`, strict-recall) and the per-bug miss taxonomy. `illumina-lab run` (plan PR 9) was built ahead of fitness, so it ends at harvest and a per-cell summary — there is no score yet. The engine and the canary store are run inputs (D26), but the submodules are still there as the defaults and as the subject of the real-store tripwire tests; removing them is not done. Plan PR numbers and GitHub PR numbers differ (the stack was restacked), so cite which one you mean.
+Not yet built (v0 plan PR 10 in `docs/plans/v0.md`): the per-bug miss taxonomy. Also absent: comparing two experiments' scores, any detector-level metric, and token/cost facts. The engine and the canary store are run inputs (D26), but the submodules are still there as the defaults and as the subject of the real-store tripwire tests; removing them is not done. Plan PR numbers and GitHub PR numbers differ (the stack was restacked), so cite which one you mean.
 
 Status docs can lag the code: the "Status" section of `docs/plans/v0.md` is the most current. Trust `git log` and the code over it. In `docs/decisions.md`, an italic "Amended" or "Superseded" note under an entry overrides the entry's original text.
 
@@ -108,7 +115,9 @@ Status docs can lag the code: the "Status" section of `docs/plans/v0.md` is the 
 
 Recorded-failed PoCs are never replayed (`not-a-valid-exploit` by the pipeline's own record); a PoC recorded successful that does not reproduce its win on the vulnerable replay is `error`, never a quiet attribution.
 
-**Experiments are data, tests are code (D16).** Experiment specs assert nothing. Live tests assert run *validity*, never caught/missed. Valid means a scan record exists **and did not error** (`run.invalid_reason`): the engine exits 0 when the provider call dies (missing key, dropped connection) and still writes an `llm_scan` record with `errored` set, so `scans > 0` alone passes on a run that never reached a model.
+**A score is a view too (D4/D27).** Fitness functions are pure: `ScoreInput → Score`, no file reads, no beams, no replays; `score.gather` does the reading. Fitness is never part of an experiment's identity or of `ExperimentSpec`. In strict recall only `caught` and `missed` enter the fraction; `not-measured` (no valid, attributed run in the bug's cell) and `not-scoreable` (no fix patch) are reported beside it and must never be folded into misses. A new metric registers beside `strict-recall` with `@fitness.register("name")`.
+
+**Experiments are data, tests are code (D16).** Experiment specs assert nothing. Live tests assert run *validity*, never caught/missed. Valid means a scan record exists **and did not error** (`validity.invalid_reason`): the engine exits 0 when the provider call dies (missing key, dropped connection) and still writes an `llm_scan` record with `errored` set, so `scans > 0` alone passes on a run that never reached a model.
 
 **Dedupe and resume (D5/D10/D25).** Rerunning the same spec skips cells that have a run whose *state* is `finished`; the dedupe key is (spec hash, canary, win, seed), not run_id. A run's state is its latest lifecycle event: `attributed` is an annotation and is skipped (`ledger.state_by_run`), and `invalid` (finished but never hunted) re-queues the cell like a failure. Read returncode/duration from `ledger.outcome_by_run`, not the latest row. A rerun mints a new label, so one spec's results span labels — read by spec hash, as `run.outcomes` does. The spec hash sorts `canaries`/`wins`. Repeats come from `seeds`, never from rerunning.
 
