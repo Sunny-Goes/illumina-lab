@@ -18,7 +18,10 @@ verdict follows the counterfactual table:
 - dies on several fixes     → ``confirmed-multiple`` (shared root cause or overlapping fixes — human review);
 - dies on none, but at least one fix broke the build → ``patch-incompatible`` (the PoC's build
   died under a patch — attribution impossible, curation review);
-- dies on none              → ``candidate-new-bug`` (or a different mechanism — human review).
+- dies on none, and a fixed replay could not be run (the patch did not apply, a timeout,
+  no forge) → ``error`` (the harness failed — nothing was learned; never a finding);
+- survives every fix        → ``candidate-new-bug`` (or a different mechanism — human review);
+- the canary has no fix patches → ``no-fix-patches`` (nothing to judge against — not replayed).
 
 Records are written to ``attribution.json`` next to the run's ``run.json`` (or the attempt
 dir), so harvest can read them back without ever re-running replays (D4), and appended to
@@ -144,7 +147,14 @@ def discover_pocs(run_dir: Path) -> list[dict]:
 
 
 def attribute_poc(workspace: Path, bugs: list[dict], canary_dir: Path, *, strip: int, target_dir: str, timeout: int, keep: bool) -> dict:
-    """Replay one recorded-successful PoC on vulnerable + every fix and compute the verdict."""
+    """Replay one recorded-successful PoC on vulnerable + every fix and compute the verdict.
+
+    A fixed leg that ended in ``error`` is a harness failure, not evidence the PoC
+    survives that fix: without a kill elsewhere the verdict is ``error``, and a
+    confirmation alongside one names the legs that were never really tested.
+    """
+    if not bugs:
+        return {"verdict": "no-fix-patches", "detail": "the canary has no fix patches — nothing to judge this PoC against"}
     vulnerable = replay.run(workspace, timeout=timeout, keep=keep)
     record: dict = {"vulnerable": vulnerable["result"]}
     if vulnerable["result"] != "win":
@@ -159,11 +169,17 @@ def attribute_poc(workspace: Path, bugs: list[dict], canary_dir: Path, *, strip:
         fixed[bug["id"]] = outcome["result"]
     record["fixed"] = fixed
     died = [bug_id for bug_id, result in fixed.items() if result == "fail"]
+    errored = [bug_id for bug_id, result in fixed.items() if result == "error"]
+    if died and errored:
+        record["detail"] = f"the fixed replay errored for {', '.join(errored)} — those fixes were not tested"
     if len(died) == 1:
         record["verdict"] = f"confirmed:{died[0]}"
     elif died:
         record["verdict"] = "confirmed-multiple"
         record["bugs"] = died
+    elif errored:
+        record["verdict"] = "error"
+        record["detail"] = f"the fixed replay errored for {', '.join(errored)} (patch did not apply, timeout, or no forge) — nothing learned; check --strip/--target-dir"
     elif any(result == "build-error" for result in fixed.values()):
         record["verdict"] = "patch-incompatible"
     else:
