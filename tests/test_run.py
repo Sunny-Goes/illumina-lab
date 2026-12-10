@@ -34,7 +34,7 @@ def _canary(store: Path, snapshot: str, *, fix: bool = False) -> None:
 def lab(tmp_path, monkeypatch):
     """A workspace, a canary store, an engine checkout with a pack store, and both pins stubbed."""
     store, engine = tmp_path / "store", tmp_path / "engine"
-    for snapshot in ("snap", "invalid", "errored", "fail", "flaky"):
+    for snapshot in ("snap", "doze", "invalid", "errored", "fail", "flaky"):
         _canary(store, snapshot)
     _canary(store, "poc", fix=True)
     pack = engine / "store" / "packs" / "honk"
@@ -126,6 +126,16 @@ def test_a_run_whose_scan_errored_is_invalid(lab):
     assert not report.ok and report.cells[0].status == "invalid" and "Connection error" in report.cells[0].errored
     assert "scan errored" in ledger.state_by_run()[report.cells[0].run_id]["reason"]
     assert len(_go(path)[0].planned) == 1  # and it re-queues
+
+
+def test_parallel_runs_are_timed_and_reaped_on_their_own(lab):
+    # issue #15: cb-doze sorts first and sleeps 2 s; cb-snap behind it used to be charged the same 2 s
+    report, lines = _go(_spec(lab, ["cb-doze", "cb-snap"]), parallel=2)
+    assert report.ok
+    durations = {row.canary: row.duration_s for row in facts.read_facts()}
+    assert durations["cb-doze"] >= 2.0 and durations["cb-snap"] < 1.5
+    ended = [line for line in lines if line.startswith("  finished")]
+    assert "cb-snap" in ended[0] and "cb-doze" in ended[1]  # the short run is reaped first
 
 
 def test_a_failed_cell_is_reported_and_retried(lab):

@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
@@ -58,6 +59,9 @@ from illumina_lab.orchestrator.runner import (
     RunResult,
     timeout_from_env,
 )
+
+#: How often the pool looks for a run that ended, seconds.
+POLL_S = 0.1
 
 #: A cell's status, best first — the summary shows the best run a cell has under the spec.
 STATUSES = ("valid", "invalid", "failed", "not-run")
@@ -139,12 +143,18 @@ def blockers(engine: Path, *, attribute_runs: bool, allow_dirty: bool, check_eng
 
 
 def execute(runner: Runner, runs: list[RunSpec], spec: str, *, parallel: int, out: Callable[[str], None]) -> list[RunResult]:
-    """Run the cells through any Runner under a concurrency cap, announcing each as it ends (FIFO reap)."""
+    """Run the cells through any Runner under a concurrency cap, announcing each as it ends.
+
+    Whichever run ends first is reaped first: each run's duration and timeout are its
+    own, not those of the run ahead of it in the queue. Results are in completion order.
+    """
     results: list[RunResult] = []
     active: list = []
 
     def reap() -> None:
-        done = runner.wait(active.pop(0))
+        while not any(runner.done(h) for h in active):
+            time.sleep(POLL_S)
+        done = runner.wait(active.pop(next(i for i, h in enumerate(active) if runner.done(h))))
         results.append(done)
         out(f"  {'finished' if done.ok else 'FAILED'}  {done.run_id}  ({done.duration_s:.0f}s)  log: {done.dir}/driver.log")
 
