@@ -227,3 +227,14 @@ def test_cli_exit_codes(lab, monkeypatch, capsys):
     assert "VALID" in capsys.readouterr().out
     assert cli.main(["run", str(_spec(lab, ["cb-invalid"]))]) == 1  # ran, but no valid run: never about caught/missed
     assert cli.main(["run", str(lab / "missing.json")]) == 2
+
+
+def test_run_ids_the_engine_would_reject_are_refused_before_spawning(lab):
+    # issue #18: the engine caps supplied run ids; a long name used to fail every cell after spawn
+    path = lab / "exp.json"
+    path.write_text(json.dumps({"name": "n" * 100, "canaries": ["cb-snap"], "wins": ["griefing"]}))
+    for dry_run in (True, False):
+        with pytest.raises(ExperimentError, match="exceed the engine's 128-character limit"):
+            _go(path, dry_run=dry_run)
+    assert ledger.events() == []
+
