@@ -64,8 +64,10 @@ def attribute_execution(
 ) -> list[dict]:
     """Attribute every finished run of one execution against its canary's fixes.
 
-    Skips failed runs (``error.json``) and already-attributed runs unless ``force``
-    (re-attribution is how new ground truth reaches old runs — latest-wins in the log).
+    Skips runs that did not finish — an ``error.json``, or a ledger state other than
+    ``finished``/``invalid`` (timed out, killed, still running) — and already-attributed
+    runs unless ``force`` (re-attribution is how new ground truth reaches old runs —
+    latest-wins in the log). A run the ledger has never heard of is judged on its artifacts.
     ``strip``/``target_dir`` default to azimo's PoC workspace layout. Returns one dict
     per processed run: ``{run_id, canary, rows}`` (rows empty for no-PoC runs).
     """
@@ -73,13 +75,14 @@ def attribute_execution(
     if not root.is_dir():
         return []
     attributed = set() if force else _attributed_run_ids()
+    states = ledger.state_by_run()
     ts = (now or datetime.now(timezone.utc)).isoformat()
     results: list[dict] = []
     for run_artifacts in sorted(root.iterdir()):
         if not run_artifacts.is_dir():
             continue
         run_id = run_artifacts.name
-        if run_id in attributed or (run_artifacts / "error.json").is_file():
+        if run_id in attributed or _unfinished(run_artifacts, states):
             continue
         runspec = _read_json(run_artifacts / "runspec.json")
         canary_id = runspec.get("canary_id", "")
@@ -113,6 +116,20 @@ def _append_attributions(rows: list[dict]) -> None:
     with path.open("a", encoding="utf-8") as f:
         for row in rows:
             f.write(json.dumps(row) + "\n")
+
+
+#: Ledger states of a run that ran to completion (``invalid`` is a finished run that never hunted).
+_COMPLETED = frozenset({"finished", "invalid"})
+
+
+def _unfinished(run_artifacts: Path, states: dict[str, dict]) -> str:
+    """Return why a run is not to be judged ("" when it is): it errored, or the ledger says it did not finish."""
+    if (run_artifacts / "error.json").is_file():
+        return "failed run"
+    state = states.get(run_artifacts.name, {}).get("event", "")
+    if state and state not in _COMPLETED:
+        return f"not finished (ledger: {state})"
+    return ""
 
 
 def _attributed_run_ids() -> set[str]:
@@ -213,6 +230,7 @@ def _print_execution_plan(label: str) -> int:
         print(f"no artifacts for execution {label!r}")
         return 1
     attributed = _attributed_run_ids()
+    states = ledger.state_by_run()
     print(f"attribution plan for {label}:")
     for run_artifacts in sorted(root.iterdir()):
         if not run_artifacts.is_dir():
@@ -220,8 +238,8 @@ def _print_execution_plan(label: str) -> int:
         run_id = run_artifacts.name
         runspec = _read_json(run_artifacts / "runspec.json")
         canary_id = runspec.get("canary_id", "?")
-        if (run_artifacts / "error.json").is_file():
-            status = "failed run — skipped"
+        if _unfinished(run_artifacts, states):
+            status = f"{_unfinished(run_artifacts, states)} — skipped"
         elif run_id in attributed:
             status = "already attributed — skipped"
         else:
