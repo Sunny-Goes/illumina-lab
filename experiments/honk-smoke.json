@@ -1,0 +1,6 @@
+{
+  "name": "honk-smoke",
+  "canaries": ["honk-precompile-success-unchecked"],
+  "wins": ["direct-unconstrained-exploitability"],
+  "seeds": 1
+}

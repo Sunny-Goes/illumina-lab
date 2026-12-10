@@ -4,6 +4,12 @@ Spawned as ``python -m fake_driver <runspec.json>`` by LocalRunner under test: n
 imports, stdlib only — it proves the runner's machinery (env, logs, exit codes) without
 touching azimo. "fail"/"slow" in the run_id trigger the failure/timeout paths; when
 FAKE_DRIVER_MARKERS names a file, start/end lines append there (the concurrency-cap test).
+
+A successful run dumps a state with one ``llm_scan`` coverage record (a valid run) and
+leaves the engine's evidence folder behind, like a real beam. "invalid" in the run_id
+dumps a state with no coverage (the hunt never happened); "flaky" does so only the first
+time, tracked by the file FAKE_DRIVER_FLAKY names; "poc" leaves one recorded-successful
+PoC attempt in the evidence folder.
 """
 
 import json
@@ -27,7 +33,22 @@ def main() -> int:
     if "slow" in spec["run_id"]:
         time.sleep(30)
     time.sleep(0.05)
-    (run / "state.json").write_text(json.dumps({"findings": []}))
+    never_hunted = "invalid" in spec["run_id"]
+    flaky = os.environ.get("FAKE_DRIVER_FLAKY")
+    if "flaky" in spec["run_id"] and flaky and not Path(flaky).exists():
+        Path(flaky).write_text("seen")
+        never_hunted = True
+    scan = {"kind": "llm_scan", "detector": spec["win"], "files_read": ["A.sol"], "tool_calls": {"read_file": 1}, "llm_calls": 2}
+    state = {"findings": [], "detector_output": {"coverage": [] if never_hunted else [scan]}}
+    (run / "state.json").write_text(json.dumps(state))
+    evidence = Path(os.environ["ILAB_WORKSPACE"]) / "illumina-cache" / "beam" / spec["label"] / spec["run_id"]
+    evidence.mkdir(parents=True, exist_ok=True)
+    (evidence / "run.json").write_text(json.dumps({"run_id": spec["run_id"], "models": {"detect": "fake:model"}}))
+    if "poc" in spec["run_id"]:
+        attempt = evidence / "poc" / "abc123" / "attempt-1"
+        (attempt / "workspace").mkdir(parents=True)
+        (attempt / "run").mkdir()
+        (attempt / "run" / "run.json").write_text(json.dumps({"ok": True, "command": "forge test"}))
     sys.stdout.write(f"fake driver ran {spec['run_id']}\n")
     if markers:
         with open(markers, "a") as f:
