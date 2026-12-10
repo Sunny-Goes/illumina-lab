@@ -52,11 +52,22 @@ Two Python environments, never mixed (D9):
 - **The engine's**: `cd vendor/azimo && uv sync` → `vendor/azimo/.venv`, locked by azimo's own `uv.lock`. Nothing is ever installed into it beyond that lockfile — the engine under test runs in a byte-predictable environment.
 - **The lab's**: `uv sync` at the lab root → `.venv`, holding the lab's code and dev tools only.
 
-When the lab launches a beam (the driver, arriving in PR 4), the subprocess runs *azimo's* interpreter (`vendor/azimo/.venv/bin/python`) and sees the lab's code through `PYTHONPATH=<repo>/src` set at spawn — so the driver shares the lab's schemas without installing anything into the engine's environment.
+When the lab launches a beam, the subprocess runs *azimo's* interpreter (`vendor/azimo/.venv/bin/python`) and sees the lab's code through `PYTHONPATH=<repo>/src` set at spawn — so the driver shares the lab's schemas without installing anything into the engine's environment.
+
+## Running an experiment
+
+An experiment is a JSON file naming a run matrix (`canaries` × `wins` × `seeds`, plus optional `models`):
+
+```bash
+uv run illumina-lab run experiments/honk-smoke.json --dry-run   # identity, plan, and anything blocking a real run
+uv run illumina-lab run experiments/honk-smoke.json             # run the pending cells, attribute, harvest, summarise
+```
+
+A real run needs the engine venv (`cd vendor/azimo && uv sync`), a provider key, and forge for attribution (or `--no-attribute`); it spends tokens. Rerunning the same file retries only the cells that have no valid run yet. The exit code says whether every cell holds a valid run — never whether a bug was caught.
 
 ## Status & roadmap
 
-v0 underway — PR 1 (foundation). See [docs/roadmap.md](docs/roadmap.md) for full milestone definitions and [docs/plans/v0.md](docs/plans/v0.md) for the PR plan.
+v0 underway — the pipeline runs end to end behind `illumina-lab run`; the fitness registry and the miss taxonomy are next. See [docs/roadmap.md](docs/roadmap.md) for full milestone definitions and [docs/plans/v0.md](docs/plans/v0.md) for the PR plan.
 
 | milestone | goal |
 | --- | --- |
