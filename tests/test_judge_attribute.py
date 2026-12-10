@@ -96,3 +96,32 @@ def test_recorded_ok_but_replay_loses_is_error(tmp_path, monkeypatch):
     record = attribute.attribute_run(attempt, canary)[0]
     assert record["verdict"] == "error"
     assert "does not reproduce" in record["detail"]
+
+
+def test_an_errored_fixed_leg_is_never_a_new_bug(tmp_path, monkeypatch):
+    # issue #13: a patch that did not apply (wrong --strip) used to read as "survives every fix"
+    attempt, canary = _attempt(tmp_path / "a"), _canary(tmp_path / "c")
+    _script_replay(monkeypatch, fixed={"bug-a.patch": "error", "bug-b.patch": "error"})
+    record = attribute.attribute_run(attempt, canary)[0]
+    assert record["verdict"] == "error" and "bug-a, bug-b" in record["detail"]
+    _script_replay(monkeypatch, fixed={"bug-a.patch": "win", "bug-b.patch": "error"})
+    assert attribute.attribute_run(attempt, canary)[0]["verdict"] == "error"  # one untested fix is enough
+    _script_replay(monkeypatch, fixed={"bug-a.patch": "error", "bug-b.patch": "build-error"})
+    assert attribute.attribute_run(attempt, canary)[0]["verdict"] == "error"  # harness failure outranks patch-incompatible
+
+
+def test_a_confirmation_names_the_legs_that_errored(tmp_path, monkeypatch):
+    attempt, canary = _attempt(tmp_path / "a"), _canary(tmp_path / "c")
+    _script_replay(monkeypatch, fixed={"bug-a.patch": "fail", "bug-b.patch": "error"})
+    record = attribute.attribute_run(attempt, canary)[0]
+    assert record["verdict"] == "confirmed:bug-a" and "bug-b" in record["detail"]
+
+
+def test_a_canary_without_fix_patches_is_not_judged(tmp_path, monkeypatch):
+    attempt = _attempt(tmp_path / "a")
+    (tmp_path / "c").mkdir()
+    (tmp_path / "c" / "bugs.json").write_text(json.dumps([{"id": "bug-c"}]))
+    calls = _script_replay(monkeypatch)
+    record = attribute.attribute_run(attempt, tmp_path / "c")[0]
+    assert record["verdict"] == "no-fix-patches" and not calls  # nothing replayed, nothing claimed
+

@@ -98,7 +98,7 @@ Status docs can lag the code: the "Status" section of `docs/plans/v0.md` is the 
 **Attribution is counterfactual, not inferential (D22).** A PoC is about bug X iff it wins on the vulnerable snapshot and fails on the snapshot with X's fix applied. Validity comes first (a PoC that doesn't win on buggy code is `not-a-valid-exploit`). A patch that breaks the *build* is `patch-incompatible`, never a kill. There are two verdict vocabularies; don't conflate them:
 
 - pair-level (`counterfactual.verdict`, one PoC × one fix): `confirmed`, `not-specific` (wins with the fix too), `not-a-valid-exploit`, `patch-incompatible`, `error`.
-- run-level (`attribute`, one PoC × every fix-carrying bug, what lands in `attribution.json`): `confirmed:<bug>`, `confirmed-multiple`, `candidate-new-bug` (dies on no fix), `patch-incompatible`, `not-a-valid-exploit`, `error`.
+- run-level (`attribute`, one PoC × every fix-carrying bug, what lands in `attribution.json`): `confirmed:<bug>`, `confirmed-multiple`, `candidate-new-bug` (survives every fix), `patch-incompatible`, `not-a-valid-exploit`, `no-fix-patches` (the canary has none; nothing is replayed), `error`. A fixed leg that could not be run (patch did not apply, timeout) makes the verdict `error`, never `candidate-new-bug`.
 
 Recorded-failed PoCs are never replayed (`not-a-valid-exploit` by the pipeline's own record); a PoC recorded successful that does not reproduce its win on the vulnerable replay is `error`, never a quiet attribution.
 
