@@ -91,6 +91,7 @@ def attribute_execution(
         (cache_run / "attribution.json").write_text(json.dumps({"records": records}, indent=1) + "\n", encoding="utf-8")
         rows = [{"label": label, "run_id": run_id, "attributed_at": ts, **r} for r in records]
         results.append({"run_id": run_id, "canary": canary_id, "rows": rows})
+        _append_attributions(rows)  # durable before the ledger says "attributed" — a later failure must not hide this run
         spec = ledger.latest_by_run().get(run_id, {}).get("spec", "")
         ledger.record_event(
             "attributed",
@@ -100,14 +101,18 @@ def attribute_execution(
             cell={"canary": canary_id, "win": runspec.get("win", ""), "seed": runspec.get("seed", 0)},
             verdicts=[r["verdict"] for r in records],
         )
-    new_rows = [row for r in results for row in r["rows"]]
-    if new_rows:
-        path = workspace.attributions_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as f:
-            for row in new_rows:
-                f.write(json.dumps(row) + "\n")
     return results
+
+
+def _append_attributions(rows: list[dict]) -> None:
+    """Append one run's judged PoCs to the attributions log (nothing to write for a run without PoCs)."""
+    if not rows:
+        return
+    path = workspace.attributions_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        for row in rows:
+            f.write(json.dumps(row) + "\n")
 
 
 def _attributed_run_ids() -> set[str]:
