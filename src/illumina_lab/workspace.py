@@ -13,6 +13,7 @@ Layout:
     ├── ledger.jsonl                    # one row per run event (submitted/running/finished/failed/invalid/attributed)
     ├── facts.jsonl                     # one row per harvested run
     ├── attributions.jsonl              # one row per judged PoC (latest-wins per (run_id, poc))
+    ├── checkouts/<repo>/<sha>/           # engine / canary-store commits named as run inputs (a cache)
     ├── artifacts/<label>/execution.json  # what one execution was asked to run (spec, hash, pins)
     ├── artifacts/<label>/<run_id>/     # what the lab wrote about a run (spec, state dump, logs)
     └── illumina-cache/beam/<label>/    # the driver's ILLUMINA_CACHE — azimo's evidence tree
@@ -55,6 +56,11 @@ def attributions_path() -> Path:
 def artifacts_dir(label: str) -> Path:
     """Return the artifacts dir of one execution of an experiment."""
     return workspace_root() / "artifacts" / label
+
+
+def checkout_dir(repo: str, sha: str) -> Path:
+    """Return where one commit of an input repo (``azimo``, ``training-set``) is checked out — a cache, safe to delete."""
+    return workspace_root() / "checkouts" / repo / sha
 
 
 def execution_record_path(label: str) -> Path:

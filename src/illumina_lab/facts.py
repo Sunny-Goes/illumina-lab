@@ -47,6 +47,8 @@ class FactsRow(BaseModel):
     seed: int = 0
     azimo_sha: str = ""
     training_set_sha: str = ""
+    engine_commit: str = ""  # what the engine itself reported it ran (run.json's code.commit, azimo #226)
+    engine_dirty: bool = False
     target_commit: str = ""
     ok: bool = False
     returncode: int = 0
@@ -84,6 +86,8 @@ def harvest_run(label: str, run_id: str, *, now: datetime | None = None) -> Fact
         seed=runspec.get("seed", 0),
         azimo_sha=provenance.get("azimo_sha", ""),
         training_set_sha=provenance.get("training_set_sha", ""),
+        engine_commit=(run_json.get("code") or {}).get("commit", ""),
+        engine_dirty=bool((run_json.get("code") or {}).get("dirty", False)),
         target_commit=(state.get("target") or {}).get("commit", ""),
         ok=(run_dir / "state.json").is_file() and not (run_dir / "error.json").is_file(),
         returncode=latest.get("returncode", 0),

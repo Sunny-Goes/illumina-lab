@@ -13,13 +13,18 @@ Call sites alias it short: ``from illumina_lab import illumina_interface as illu
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
+#: Points the lab at an engine checkout other than the submodule (set per run by ``sources.activated``).
+ENV_VAR = "ILAB_ENGINE"
+
 
 def root() -> Path:
-    """Return the engine's checkout: ``<repo>/vendor/azimo``."""
-    return Path(__file__).resolve().parents[2] / "vendor" / "azimo"
+    """Return the engine's checkout: ``$ILAB_ENGINE`` when set, else ``<repo>/vendor/azimo``."""
+    raw = os.environ.get(ENV_VAR, "").strip()
+    return Path(raw).expanduser() if raw else Path(__file__).resolve().parents[2] / "vendor" / "azimo"
 
 
 def store() -> Path:

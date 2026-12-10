@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 illumina-lab is the evaluation harness for **illumina** (repo `Sunny-Goes/azimo`, Python package `illumina`), a smart-contract auditing engine. The lab runs illumina "beams" against **canaries** (codebases pinned at a commit with known, documented bugs), harvests each run into **facts**, and judges which planted bugs a run actually caught. The engine under test and the ground truth both live in pinned git submodules under `vendor/`; this repo holds only the glue.
 
-Vocabulary used everywhere in code and docs: canary, beam (one pack × one win condition), run matrix (canary × win × seed), facts, fitness, folds. Decisions are numbered **D1–D25** in `docs/decisions.md` and cited by number in docstrings; read the relevant D-entry before changing behavior it governs.
+Vocabulary used everywhere in code and docs: canary, beam (one pack × one win condition), run matrix (canary × win × seed), facts, fitness, folds. Decisions are numbered **D1–D26** in `docs/decisions.md` and cited by number in docstrings; read the relevant D-entry before changing behavior it governs.
 
 ## Commands
 
@@ -31,6 +31,7 @@ uv run ruff check .
 
 # the console script
 uv run illumina-lab run experiments/honk-smoke.json [--dry-run] [--parallel N] [--no-attribute] [--allow-dirty]             # one experiment file, end to end
+uv run illumina-lab run <exp.json> --azimo <sha|branch|dir> --training-set <sha|branch|dir>                                # on another engine / canary store (D26)
 uv run illumina-lab replay <workspace> [--patch P --strip 3 --target-dir lib/target]
 uv run illumina-lab counterfactual <workspace> --canary-dir <dir> --bug <id> --strip 3 --target-dir lib/target
 uv run illumina-lab attribute <beam-run-dir> --canary-dir <dir> --strip 3 --target-dir lib/target [--no-write] [--json]   # single run
@@ -41,6 +42,7 @@ uv run illumina-lab certify <canary-id>                                         
 Each subcommand owns its argparse (`illumina-lab <sub> --help`). Things the help text won't make obvious:
 
 - `run` exits 0 when every cell holds a valid run, 1 otherwise, 2 when it cannot run; caught/missed never affects it (D25). `--dry-run` writes nothing and exits 2 if something (missing engine venv, missing forge, a dirty vendor checkout) would block a real run. Rerunning the same file is how failed and invalid cells are retried.
+- `--azimo` / `--training-set` default to the submodule pins. A branch is fetched and resolved to its remote head at that moment; only the SHA is recorded, so the same command on another day can be a different experiment. A named commit is checked out under `$ILAB_WORKSPACE/checkouts/<repo>/<sha>/` (a git worktree of the submodule's repository, so the submodule must be initialized) and, for the engine, gets its own venv via `uv sync --frozen` on the first real run. Even `--dry-run` creates that checkout. A directory is used as it stands and is never installed into.
 - `--strip` / `--target-dir` default to `1` / `.` for `replay`, `counterfactual` and single-run `attribute`, but azimo PoC workspaces materialize the target at `lib/target` rooted at a subtree, so real workspaces need `--strip 3 --target-dir lib/target`. `attribute --label` already defaults to those values.
 - `attribute --label` skips runs that did not finish (an `error.json`, or a ledger state of failed/running, which covers timeouts and live beams) and runs already judged; `--force` re-attributes (how new fix patches reach old runs); `--dry-run` prints the plan and replays nothing.
 - Single-run `attribute` exits 1 unless at least one verdict is `confirmed*`, so a non-zero exit is not necessarily a harness failure.
@@ -53,14 +55,17 @@ Without the submodules initialized, `uv run pytest` still runs but two tests in 
 - `vendor/azimo/.venv` is the engine's environment, locked by azimo's own `uv.lock`. Nothing is ever installed into it. The engine under test must run byte-predictably.
 - `.venv` at the lab root holds the lab's code and dev tools only.
 - No lab module imports `illumina` in-process. The single exception is `src/illumina_lab/driver.py`, which is *spawned under azimo's interpreter* by `LocalRunner` with `PYTHONPATH=<repo>/src` so it can see the lab's schemas. The driver sets the run's env (`ILLUMINA_STORE`, `ILLUMINA_CACHE`, `ILLUMINA_RUN_LABEL`, `ILLUMINA_<PACK>_TARGET`, `ILLUMINA_MODEL*`, `LANGSMITH_PROJECT`) **before** importing illumina, because the engine reads env at import time. It also deletes any inherited `ILLUMINA_MODEL` / `ILLUMINA_MODEL_*` first (`driver.apply_env`), so the spec is the only source of model choice; every other variable in the operator's shell (provider keys, `ILLUMINA_OPENROUTER_PROVIDER`, token budgets) still passes through and is not part of the spec hash.
-- `illumina_interface.py` is the only place that knows where the engine lives (checkout, pack store, venv python, pin SHA). Call sites alias it as `illumina`.
+- `illumina_interface.py` is the only place that knows where the engine lives (checkout, pack store, venv python, pin SHA). Call sites alias it as `illumina`. Its `root()` honours `ILAB_ENGINE`, exactly as the canary loader honours `ILAB_CANARY_STORE`; `sources.activated` sets both for the duration of a run, so every stage and every spawned beam sees the pair the run chose.
+- With engine commits as run inputs (D26) there is one engine venv **per checkout**: the submodule's, plus one inside each `checkouts/azimo/<sha>/` the lab made. The lab builds only the latter.
 
-Moving the engine pin: `git -C vendor/azimo checkout <sha>` and commit the gitlink. Both pins (azimo + training-set) are part of every experiment's identity, so moving a pin makes the same spec file a different experiment.
+The submodule pins are the **default** engine and canary store, not the only ones. Moving a default: `git -C vendor/azimo checkout <sha>` and commit the gitlink. Both commits (azimo + training-set) are part of every experiment's identity, so a different one, whether by moving a pin or by `--azimo` / `--training-set`, makes the same spec file a different experiment.
 
 ## Pipeline and module map
 
 ```
 experiment.py      ExperimentSpec (name/canaries/wins/seeds/models — NO fitness field, D4/D16) → RunSpec (one cell)
+sources.py         run inputs → checkouts: resolve(name, commit|branch|dir|None) → Checkout(root, sha, managed);
+                   the checkout cache, per-commit engine venvs, activated() (D26)
 naming.py          spec_hash(spec, azimo_sha, training_set_sha) = exp identity (sha12)
                    execution label  exp-<sha8>-<name>-<yyyymmdd>-<n>
                    run_id           <label>-<canary>-<win>-s<seed>     (becomes a directory name — kebab only)
@@ -84,17 +89,17 @@ cli.py             `illumina-lab` dispatch: run / replay / counterfactual / attr
 workspace.py       the ONLY module that knows where the lab persists (D15)
 ```
 
-Not yet built (v0 PRs 8 and 10 in `docs/plans/v0.md`): the fitness registry (`fitness/`, strict-recall) and the per-bug miss taxonomy. `illumina-lab run` (plan PR 9) was built ahead of fitness, so it ends at harvest and a per-cell summary — there is no score yet. The engine commit is not yet a run input: `run_experiment` resolves the engine once at the top (the submodule pin), which is the seam for it. Plan PR numbers and GitHub PR numbers differ (the stack was restacked), so cite which one you mean.
+Not yet built (v0 PRs 8 and 10 in `docs/plans/v0.md`): the fitness registry (`fitness/`, strict-recall) and the per-bug miss taxonomy. `illumina-lab run` (plan PR 9) was built ahead of fitness, so it ends at harvest and a per-cell summary — there is no score yet. The engine and the canary store are run inputs (D26), but the submodules are still there as the defaults and as the subject of the real-store tripwire tests; removing them is not done. Plan PR numbers and GitHub PR numbers differ (the stack was restacked), so cite which one you mean.
 
 Status docs can lag the code: the "Status" section of `docs/plans/v0.md` is the most current. Trust `git log` and the code over it. In `docs/decisions.md`, an italic "Amended" or "Superseded" note under an entry overrides the entry's original text.
 
 ## Invariants that shape the code
 
-**The leak boundary is a type boundary (D8/D20).** `CanaryPointer` (id, pack, target, snapshot_sha, target_subdir) has no ground-truth fields and is the *only* canary type execution stages (matrix, runner, driver, RunSpec) may touch. `Canary` (pointer + `bugs`) is judge-side only. `BugEntry.fix` / `sites` / `reference_poc` must never reach a RunSpec or a subprocess env. Do not add ground-truth fields to the pointer or to RunSpec. Layout metadata is allowed on the pointer: `target_subdir` (D24, the in-repo subtree materialized as the audit/PoC target, path-validated) lives there precisely because it is not ground truth.
+**The leak boundary is a type boundary (D8/D20).** `CanaryPointer` (id, pack, target, snapshot_sha, target_subdir) has no ground-truth fields and is the *only* canary type execution stages (matrix, runner, driver, RunSpec) may touch. `Canary` (pointer + `bugs`) is judge-side only. `BugEntry.fix` / `sites` / `reference_poc` must never reach a RunSpec or a subprocess env. Do not add ground-truth fields to the pointer or to RunSpec (`RunSpec.azimo_sha`, the engine commit a cell must run on, is execution identity, not ground truth). Layout metadata is allowed on the pointer: `target_subdir` (D24, the in-repo subtree materialized as the audit/PoC target, path-validated) lives there precisely because it is not ground truth.
 
 **Facts are a view, never the truth (D4/D15).** Truth is the run artifacts (`artifacts/<label>/<run_id>/{state,runspec,provenance,error}.json`, azimo's `run.json`, the ledger). Harvest reads them generously and never computes judgments. In particular harvest *reads* `attribution.json`; it never replays. Because harvest is idempotent per `run_id`, a re-attribution does not update an already-harvested facts row — the current judgment view is `attributions.jsonl` (latest row per `(run_id, poc)`, via `attribute.latest_attributions()`), which is append-only so re-judging against new ground truth never rewrites history. `run`'s summary reads verdicts from that view (falling back to the facts row), so it reflects a later `attribute --force`; anything else that needs a verdict should do the same, not read `FactsRow.attributions`. Adding a metric must never require re-running experiments.
 
-**One storage seam (D15).** All paths go through `workspace.py`, which also holds the one tolerant artifact reader (`workspace.read_json`: absent or malformed reads as `{}`). Layout under `$ILAB_WORKSPACE` (default `<repo>/runs/`, gitignored): `ledger.jsonl`, `facts.jsonl`, `attributions.jsonl`, `artifacts/<label>/execution.json` (what the execution was asked to run), `artifacts/<label>/<run_id>/`, `illumina-cache/beam/<label>/<run_id>/` (azimo's evidence tree, incl. `poc/*/attempt-*/`). Records are flat, join-keyed on `run_id`, DB-mappable.
+**One storage seam (D15).** All paths go through `workspace.py`, which also holds the one tolerant artifact reader (`workspace.read_json`: absent or malformed reads as `{}`). Layout under `$ILAB_WORKSPACE` (default `<repo>/runs/`, gitignored): `ledger.jsonl`, `facts.jsonl`, `attributions.jsonl`, `checkouts/<repo>/<sha>/` (a cache of commits named as run inputs; deletable, but run `git -C vendor/<repo> worktree prune` afterwards or let the next run do it), `artifacts/<label>/execution.json` (what the execution was asked to run), `artifacts/<label>/<run_id>/`, `illumina-cache/beam/<label>/<run_id>/` (azimo's evidence tree, incl. `poc/*/attempt-*/`). Records are flat, join-keyed on `run_id`, DB-mappable.
 
 **Attribution is counterfactual, not inferential (D22).** A PoC is about bug X iff it wins on the vulnerable snapshot and fails on the snapshot with X's fix applied. Validity comes first (a PoC that doesn't win on buggy code is `not-a-valid-exploit`). A patch that breaks the *build* is `patch-incompatible`, never a kill. There are two verdict vocabularies; don't conflate them:
 
@@ -115,6 +120,7 @@ Recorded-failed PoCs are never replayed (`not-a-valid-exploit` by the pipeline's
 | --- | --- |
 | `ILAB_WORKSPACE` | workspace root (default `<repo>/runs/`) |
 | `ILAB_CANARY_STORE` | canary store root (default `vendor/illumina-training-set`) |
+| `ILAB_ENGINE` | engine checkout root (default `vendor/azimo`); `run --azimo` sets it per run |
 | `ILAB_LIVE_TESTS=1` | enables `@pytest.mark.live` tests |
 | `ILAB_RUN_TIMEOUT_S` | per-beam wall clock from spawn (default 7200; 0 disables) |
 | `ILLUMINA_FORGE` | forge binary for replays (else PATH, else `~/.foundry/bin/forge`) |

@@ -63,7 +63,7 @@ def _fabricate(root: Path, *, state: dict | None = None, failed: bool = False, r
         (run_dir / "state.json").write_text(json.dumps(state))
     azimo_dir = workspace.illumina_cache() / "beam" / LABEL / run_id
     azimo_dir.mkdir(parents=True)
-    (azimo_dir / "run.json").write_text(json.dumps({"models": {"detect": "anthropic:claude-sonnet-4-6"}}))
+    (azimo_dir / "run.json").write_text(json.dumps({"models": {"detect": "anthropic:claude-sonnet-4-6"}, "code": {"commit": "a" * 40, "dirty": False}}))
     ledger.record("finished", spec, "0123456789ab", returncode=0 if not failed else 1, duration_s=612.3)
 
 
@@ -82,6 +82,7 @@ def test_harvest_assembles_the_row(tmp_path):
     assert row.coverage.probes == 1 and row.coverage.hypotheses == 1
     assert row.coverage.errored == ""
     assert row.models == {"detect": "anthropic:claude-sonnet-4-6"}
+    assert row.engine_commit == row.azimo_sha == "a" * 40 and row.engine_dirty is False  # what the engine says it ran
     assert row.duration_s == 612.3
 
 
