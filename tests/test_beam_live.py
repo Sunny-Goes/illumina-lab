@@ -48,3 +48,4 @@ def test_real_beam_end_to_end(tmp_path, monkeypatch):
     coverage = (state.get("detector_output") or {}).get("coverage") or []  # azimo #194: coverage rides the detector output
     scans = [c for c in coverage if c.get("kind") == "llm_scan"]
     assert scans, "no coverage record — the hunt never happened"
+    assert not any(c.get("errored") for c in scans), f"the scan errored — the hunt died: {scans}"  # the engine exits 0 on a dead provider call

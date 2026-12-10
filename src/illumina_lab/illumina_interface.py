@@ -38,3 +38,11 @@ def pin_sha(path: Path) -> str:
     if proc.returncode != 0:
         raise RuntimeError(f"could not read the pin of {path}: {proc.stderr.strip()}")
     return proc.stdout.strip()
+
+
+def dirty(path: Path) -> bool:
+    """Return whether a vendor checkout's tracked files differ from its pin — a dirty tree makes the recorded SHA a lie (D10)."""
+    proc = subprocess.run(["git", "-C", str(path), "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"could not read the status of {path}: {proc.stderr.strip()}")
+    return bool(proc.stdout.strip())

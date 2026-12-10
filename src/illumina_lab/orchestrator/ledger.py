@@ -1,10 +1,13 @@
 """The run ledger — append-only run events on the workspace seam (D15).
 
 One JSONL row per event, keyed by ``run_id``; a run's state is its latest
-event. The ledger is the resume oracle: a rerun of the same spec skips cells
-whose latest event is ``finished`` (dedupe), so a crashed execution completes
-rather than redoes — deliberate repeats come from ``seeds``, never from
-rerunning (D5). Rows are flat and join-keyed so a DB backend maps 1:1 later
+*lifecycle* event (``attributed`` annotates a run, it does not change its
+state). The ledger is the resume oracle: a rerun of the same spec skips cells
+that have a run whose state is ``finished`` (dedupe), so a crashed execution
+completes rather than redoes — deliberate repeats come from ``seeds``, never
+from rerunning (D5). A run that finished without ever hunting is marked
+``invalid`` afterwards and re-queues like a failure: it carries no signal about
+the detector, so dedupe must not protect it (D16's validity gate). Rows are flat and join-keyed so a DB backend maps 1:1 later
 (D15): ``run_id`` joins runs, ``spec`` joins experiments, ``cell`` is the
 dedupe identity — run ids embed the execution label, so cross-execution dedupe
 keys on (spec, canary, win, seed), not run_id.
@@ -20,7 +23,11 @@ from illumina_lab import workspace
 from illumina_lab.experiment import RunSpec
 
 #: The ledger's event vocabulary.
-EVENTS = ("submitted", "running", "finished", "failed", "attributed")
+EVENTS = ("submitted", "running", "finished", "failed", "invalid", "attributed")
+#: Events that annotate a run without moving its lifecycle state — resume and outcome reads skip them.
+ANNOTATIONS = frozenset({"attributed"})
+#: The runner's terminal events — the rows that carry ``returncode`` and ``duration_s``.
+OUTCOMES = frozenset({"finished", "failed"})
 
 
 def record(event: str, run: RunSpec, spec: str, **extra: Any) -> None:
@@ -70,10 +77,28 @@ def latest_by_run() -> dict[str, dict]:
     return latest
 
 
+def state_by_run() -> dict[str, dict]:
+    """Return each run's latest lifecycle row — its state, with annotations (``attributed``) skipped."""
+    latest: dict[str, dict] = {}
+    for row in events():
+        if row["event"] not in ANNOTATIONS:
+            latest[row["run_id"]] = row
+    return latest
+
+
+def outcome_by_run() -> dict[str, dict]:
+    """Return each run's latest runner outcome row (``finished``/``failed``) — where returncode and duration live."""
+    latest: dict[str, dict] = {}
+    for row in events():
+        if row["event"] in OUTCOMES:
+            latest[row["run_id"]] = row
+    return latest
+
+
 def finished_cells(spec: str) -> set[tuple[str, str, int]]:
-    """Return the spec's cells whose latest event is ``finished`` — the dedupe set."""
+    """Return the spec's cells that have a run whose state is ``finished`` — the dedupe set."""
     out = set()
-    for row in latest_by_run().values():
+    for row in state_by_run().values():
         if row["spec"] == spec and row["event"] == "finished":
             cell = row["cell"]
             out.add((cell["canary"], cell["win"], cell["seed"]))

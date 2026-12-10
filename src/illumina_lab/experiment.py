@@ -73,7 +73,10 @@ class ExperimentSpec(BaseModel):
     @field_validator("canaries", "wins")
     @classmethod
     def _kebab_lists(cls, v: list[str]) -> list[str]:
-        """Require kebab-case canary and win ids — they become run-id components."""
+        """Require kebab-case, non-repeated canary and win ids — they become run-id components."""
+        repeated = sorted({x for x in v if v.count(x) > 1})
+        if repeated:
+            raise ValueError(f"repeated ids {repeated} — each cell runs once; repeats come from seeds")
         return [_kebab(x) for x in v]
 
 

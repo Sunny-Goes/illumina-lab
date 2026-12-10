@@ -97,3 +97,15 @@ The counterfactual judge assumes each bug's fix is one isolated patch that appli
 ## D24 — `target_subdir` rides the pointer
 
 The subtree materialized as the audit/PoC target (`packages/contracts` for vechain, `barretenberg/sol` for honk) is layout metadata, not ground truth — it belongs on the leak-safe `CanaryPointer` so `ci/certify.sh` and the future PoC scaffold read one source of truth. Path-validated: relative, no traversal.
+
+## D25 — `illumina-lab run`: validity gates resume and the exit code
+
+`run` takes one experiment file end to end (plan → execute → attribute → harvest → summary). Four rules it settles:
+
+- **An invalid run re-queues.** A run that finished without a single `llm_scan` coverage record, or whose scan record carries `errored`, never measured the detector (the engine exits 0 when a provider call dies and reports the hunt as an inconclusive finding — the first live run with no provider key "finished" in under a minute). It says nothing about the detector, so dedupe must not protect it. `run` appends an `invalid` ledger event after harvest and the cell is pending again on the next run, like a failure. `attributed` annotates a run and never changes its state — a run's state is its latest *lifecycle* event.
+- **A rerun is a new execution; the summary is the spec's.** Rerunning a file mints a new label and runs only the cells without a finished run (D5/D10 unchanged). The summary therefore reads facts by spec hash and shows each cell's best run across executions. When nothing is pending, no execution is minted.
+- **The exit code is validity, never judgment.** 0 when every cell holds a valid run, 1 otherwise, 2 when the experiment cannot run (D16: caught/missed is a metric, not an assertion). A dry run exits 2 when something would block a real run.
+- **A dirty vendor checkout blocks the run.** The spec hash names the pins; uncommitted changes in azimo or the training set would run something the hash does not name. `--allow-dirty` overrides and is recorded in the execution record.
+
+Also: the spec hash sorts `canaries` and `wins` (the matrix treats them as sets), repeated ids are rejected, and each execution writes `artifacts/<label>/execution.json` (spec, hash, pins) so a hash in the ledger can be traced back to what was asked.
+

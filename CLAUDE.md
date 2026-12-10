@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 illumina-lab is the evaluation harness for **illumina** (repo `Sunny-Goes/azimo`, Python package `illumina`), a smart-contract auditing engine. The lab runs illumina "beams" against **canaries** (codebases pinned at a commit with known, documented bugs), harvests each run into **facts**, and judges which planted bugs a run actually caught. The engine under test and the ground truth both live in pinned git submodules under `vendor/`; this repo holds only the glue.
 
-Vocabulary used everywhere in code and docs: canary, beam (one pack × one win condition), run matrix (canary × win × seed), facts, fitness, folds. Decisions are numbered **D1–D24** in `docs/decisions.md` and cited by number in docstrings; read the relevant D-entry before changing behavior it governs.
+Vocabulary used everywhere in code and docs: canary, beam (one pack × one win condition), run matrix (canary × win × seed), facts, fitness, folds. Decisions are numbered **D1–D25** in `docs/decisions.md` and cited by number in docstrings; read the relevant D-entry before changing behavior it governs.
 
 ## Commands
 
@@ -23,12 +23,14 @@ uv run pytest -k counterfactual                            # by keyword
 
 # live tests — opt-in, each gated by ILAB_LIVE_TESTS=1
 ILAB_LIVE_TESTS=1 uv run pytest tests/test_beam_live.py     # one real honk beam: needs azimo venv + provider key (e.g. ANTHROPIC_API_KEY) + network; spends tokens
+ILAB_LIVE_TESTS=1 uv run pytest tests/test_run_live.py      # `illumina-lab run` on experiments/honk-smoke.json end to end: same needs as above; spends tokens
 ILAB_LIVE_TESTS=1 uv run pytest tests/test_certify_live.py  # training-set ci/certify.sh against this lab's judge: needs forge + network; no tokens
 
 # lint (ruff only; no formatter is configured)
 uv run ruff check .
 
 # the console script
+uv run illumina-lab run experiments/honk-smoke.json [--dry-run] [--parallel N] [--no-attribute] [--allow-dirty]             # one experiment file, end to end
 uv run illumina-lab replay <workspace> [--patch P --strip 3 --target-dir lib/target]
 uv run illumina-lab counterfactual <workspace> --canary-dir <dir> --bug <id> --strip 3 --target-dir lib/target
 uv run illumina-lab attribute <beam-run-dir> --canary-dir <dir> --strip 3 --target-dir lib/target [--no-write] [--json]   # single run
@@ -38,6 +40,7 @@ uv run illumina-lab certify <canary-id>                                         
 
 Each subcommand owns its argparse (`illumina-lab <sub> --help`). Things the help text won't make obvious:
 
+- `run` exits 0 when every cell holds a valid run, 1 otherwise, 2 when it cannot run; caught/missed never affects it (D25). `--dry-run` writes nothing and exits 2 if something (missing engine venv, missing forge, a dirty vendor checkout) would block a real run. Rerunning the same file is how failed and invalid cells are retried.
 - `--strip` / `--target-dir` default to `1` / `.` for `replay`, `counterfactual` and single-run `attribute`, but azimo PoC workspaces materialize the target at `lib/target` rooted at a subtree, so real workspaces need `--strip 3 --target-dir lib/target`. `attribute --label` already defaults to those values.
 - `attribute --label` skips failed runs and runs already judged; `--force` re-attributes (how new fix patches reach old runs); `--dry-run` prints the plan and replays nothing.
 - Single-run `attribute` exits 1 unless at least one verdict is `confirmed*`, so a non-zero exit is not necessarily a harness failure.
@@ -65,8 +68,10 @@ canaries/          models.py (CanaryPointer / BugEntry / BugSite / Canary), load
                    structural validation), crosscheck.py (lab ground truth vs engine store must agree),
                    certify.py (shells to the store's ci/certify.sh — curation owns reconstruction)
 orchestrator/      matrix.py (validate_experiment, expand → RunSpecs in deterministic order)
-                   ledger.py (append-only JSONL events: submitted/running/finished/failed/attributed; resume oracle)
+                   ledger.py (append-only JSONL events: submitted/running/finished/failed/invalid/attributed; resume oracle)
                    runner.py (Runner protocol; LocalRunner = one subprocess per beam, FIFO reap, per-run timeout)
+                   run.py (run_experiment: load → identify → preflight → plan → execute → attribute → harvest →
+                   summary; the only caller that chains the stages — D25)
 driver.py          runs inside azimo's venv: stamps env + provenance.json, calls illumina.cli.run_graph(run_id=…),
                    dumps state.json (or error.json + exit 1)
 facts.py           harvest_run / harvest_execution: artifacts → one FactsRow per run in facts.jsonl (idempotent per run_id)
@@ -74,11 +79,11 @@ judge/             replay.py (scratch-copy forge replay → win/fail/build-error
                    counterfactual.py (vulnerable vs fixed replay → verdict table)
                    attribute.py (attribute_run: every PoC × every fix-carrying bug → attribution.json;
                    attribute_execution: every finished run of a label → attributions.jsonl + `attributed` event)
-cli.py             `illumina-lab` dispatch: replay / counterfactual / attribute / certify
+cli.py             `illumina-lab` dispatch: run / replay / counterfactual / attribute / certify
 workspace.py       the ONLY module that knows where the lab persists (D15)
 ```
 
-Not yet built (v0 PRs 8–10 in `docs/plans/v0.md`): the fitness registry (`fitness/`, strict-recall), `illumina-lab run`, and the per-bug miss taxonomy. Of plan PR 7 (judge integration), execution-level attribution, the `attributed` ledger event and re-attribution landed (GitHub PR #9); the automatic run → attribute → harvest hook did not — attribution is still a manual `attribute --label` step, and nothing in the lab yet drives `LocalRunner` end to end outside tests. Plan PR numbers and GitHub PR numbers differ (the stack was restacked), so cite which one you mean.
+Not yet built (v0 PRs 8 and 10 in `docs/plans/v0.md`): the fitness registry (`fitness/`, strict-recall) and the per-bug miss taxonomy. `illumina-lab run` (plan PR 9) was built ahead of fitness, so it ends at harvest and a per-cell summary — there is no score yet. The engine commit is not yet a run input: `run_experiment` resolves the engine once at the top (the submodule pin), which is the seam for it. Plan PR numbers and GitHub PR numbers differ (the stack was restacked), so cite which one you mean.
 
 Status docs can lag the code: the "Status" section of `docs/plans/v0.md` is the most current, and the README's "Status & roadmap" still says PR 1. Trust `git log` and the code over both.
 
@@ -88,7 +93,7 @@ Status docs can lag the code: the "Status" section of `docs/plans/v0.md` is the 
 
 **Facts are a view, never the truth (D4/D15).** Truth is the run artifacts (`artifacts/<label>/<run_id>/{state,runspec,provenance,error}.json`, azimo's `run.json`, the ledger). Harvest reads them generously and never computes judgments. In particular harvest *reads* `attribution.json`; it never replays. Because harvest is idempotent per `run_id`, a re-attribution does not update an already-harvested facts row — the current judgment view is `attributions.jsonl` (latest row per `(run_id, poc)`, via `attribute.latest_attributions()`), which is append-only so re-judging against new ground truth never rewrites history. Adding a metric must never require re-running experiments.
 
-**One storage seam (D15).** All paths go through `workspace.py`. Layout under `$ILAB_WORKSPACE` (default `<repo>/runs/`, gitignored): `ledger.jsonl`, `facts.jsonl`, `attributions.jsonl`, `artifacts/<label>/<run_id>/`, `illumina-cache/beam/<label>/<run_id>/` (azimo's evidence tree, incl. `poc/*/attempt-*/`). Records are flat, join-keyed on `run_id`, DB-mappable.
+**One storage seam (D15).** All paths go through `workspace.py`. Layout under `$ILAB_WORKSPACE` (default `<repo>/runs/`, gitignored): `ledger.jsonl`, `facts.jsonl`, `attributions.jsonl`, `artifacts/<label>/execution.json` (what the execution was asked to run), `artifacts/<label>/<run_id>/`, `illumina-cache/beam/<label>/<run_id>/` (azimo's evidence tree, incl. `poc/*/attempt-*/`). Records are flat, join-keyed on `run_id`, DB-mappable.
 
 **Attribution is counterfactual, not inferential (D22).** A PoC is about bug X iff it wins on the vulnerable snapshot and fails on the snapshot with X's fix applied. Validity comes first (a PoC that doesn't win on buggy code is `not-a-valid-exploit`). A patch that breaks the *build* is `patch-incompatible`, never a kill. There are two verdict vocabularies; don't conflate them:
 
@@ -97,9 +102,9 @@ Status docs can lag the code: the "Status" section of `docs/plans/v0.md` is the 
 
 Recorded-failed PoCs are never replayed (`not-a-valid-exploit` by the pipeline's own record); a PoC recorded successful that does not reproduce its win on the vulnerable replay is `error`, never a quiet attribution.
 
-**Experiments are data, tests are code (D16).** Experiment specs assert nothing. Live tests assert run *validity* (a coverage record exists: `CoverageFacts.scans > 0`), never caught/missed.
+**Experiments are data, tests are code (D16).** Experiment specs assert nothing. Live tests assert run *validity*, never caught/missed. Valid means a scan record exists **and did not error** (`run.invalid_reason`): the engine exits 0 when the provider call dies (missing key, dropped connection) and still writes an `llm_scan` record with `errored` set, so `scans > 0` alone passes on a run that never reached a model.
 
-**Dedupe and resume (D5/D10).** Rerunning the same spec skips cells whose latest ledger event is `finished`; the dedupe key is (spec hash, canary, win, seed), not run_id. Repeats come from `seeds`, never from rerunning.
+**Dedupe and resume (D5/D10/D25).** Rerunning the same spec skips cells that have a run whose *state* is `finished`; the dedupe key is (spec hash, canary, win, seed), not run_id. A run's state is its latest lifecycle event: `attributed` is an annotation and is skipped (`ledger.state_by_run`), and `invalid` (finished but never hunted) re-queues the cell like a failure. Read returncode/duration from `ledger.outcome_by_run`, not the latest row. A rerun mints a new label, so one spec's results span labels — read by spec hash, as `run.outcomes` does. The spec hash sorts `canaries`/`wins`. Repeats come from `seeds`, never from rerunning.
 
 **Observability gaps go upstream** to azimo (issue #172), not into lab workarounds. The lab keeps thin glue only.
 
@@ -116,7 +121,7 @@ Recorded-failed PoCs are never replayed (`not-a-valid-exploit` by the pipeline's
 ## Testing conventions
 
 - Unit tests build **synthetic stores in `tmp_path`** (canary dirs with `canary.json`/`bugs.json`, fake engine stores with `packs/<pack>/{pack.json,win_conditions.json,targets/<t>.json}`) and point `ILAB_WORKSPACE` / `ILAB_CANARY_STORE` at them via `monkeypatch`.
-- Runner tests use `tests/fake_driver.py` (stdlib only) through `LocalRunner(python=sys.executable, module="fake_driver", pythonpath=[tests])`; `"fail"` / `"slow"` in a run_id trigger the failure / timeout paths.
+- Runner and `run` tests use `tests/fake_driver.py` (stdlib only) through `LocalRunner(python=sys.executable, module="fake_driver", pythonpath=[tests])`; substrings of the run_id pick the path: `"fail"` / `"slow"` (failure / timeout), `"invalid"` (no coverage record), `"flaky"` (invalid the first time only), `"poc"` (leaves a PoC attempt). Since canary ids ride the run_id, name synthetic canaries accordingly. `tests/test_run.py` stubs `illumina_interface.root` / `pin_sha` / `dirty`, because `tmp_path` stores are not git checkouts.
 - Judge tests script `replay.run` via monkeypatch rather than running forge.
 - Tests against the real submodules `pytest.skip` when the submodule is absent and double as **pin-drift tripwires** (the pinned store must fit the current schema and agree with the engine store). When a submodule pin moves, expect these to be the first to go red.
 - Live tests call `require_live()` from `tests/conftest.py` and carry `pytestmark = pytest.mark.live`. `--strict-markers` is on; `vendor/` is excluded from collection.

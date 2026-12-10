@@ -1,0 +1,7 @@
+{
+  "name": "honk-smoke-deepseek-flash",
+  "canaries": ["honk-precompile-success-unchecked"],
+  "wins": ["direct-unconstrained-exploitability"],
+  "seeds": 1,
+  "models": {"default": "openai:deepseek/deepseek-v4.1-flash"}
+}

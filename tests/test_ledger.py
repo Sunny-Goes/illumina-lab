@@ -65,3 +65,20 @@ def test_pending_is_the_resume_set():
 def test_pending_scoped_by_spec():
     ledger.record("finished", RUN, SPEC)
     assert ledger.pending([RUN], "ffffffffffff") == [RUN]  # a different spec dedupes nothing
+
+
+def test_attributed_does_not_unfinish_a_cell():
+    # the judge appends `attributed` after `finished`; the cell must stay deduped
+    ledger.record("finished", RUN, SPEC, returncode=0, duration_s=3.5)
+    ledger.record("attributed", RUN, SPEC, verdicts=[])
+    assert ledger.latest_by_run()[RUN.run_id]["event"] == "attributed"
+    assert ledger.state_by_run()[RUN.run_id]["event"] == "finished"
+    assert ledger.finished_cells(SPEC) == {("cb", "w", 1)} and ledger.pending([RUN], SPEC) == []
+    assert ledger.outcome_by_run()[RUN.run_id]["duration_s"] == 3.5
+
+
+def test_an_invalid_run_requeues():
+    ledger.record("finished", RUN, SPEC)
+    ledger.record("attributed", RUN, SPEC, verdicts=[])
+    ledger.record("invalid", RUN, SPEC, reason="never hunted")
+    assert ledger.finished_cells(SPEC) == set() and ledger.pending([RUN], SPEC) == [RUN]

@@ -1,0 +1,203 @@
+"""`illumina-lab run` tests — the whole pipeline over synthetic stores and the fake driver. Offline."""
+
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from illumina_lab import cli, facts, illumina_interface, workspace
+from illumina_lab.experiment import ExperimentError
+from illumina_lab.judge import attribute, replay
+from illumina_lab.orchestrator import ledger, run
+from illumina_lab.orchestrator.runner import LocalRunner
+
+SHA = "e" * 40
+NOW = datetime(2026, 12, 10, tzinfo=timezone.utc)
+FAKES = Path(__file__).parent
+
+
+def _canary(store: Path, snapshot: str, *, fix: bool = False) -> None:
+    d = store / "canaries" / "cb" / snapshot
+    d.mkdir(parents=True)
+    (d / "canary.json").write_text(json.dumps({"id": f"cb-{snapshot}", "pack": "honk", "target": "t", "snapshot_sha": SHA}))
+    bug = {"id": "b1", "files": ["A.sol"], "win": "griefing"}
+    if fix:
+        (d / "fixes").mkdir()
+        (d / "fixes" / "b1.patch").write_text("")
+        bug["fix"] = "fixes/b1.patch"
+    (d / "bugs.json").write_text(json.dumps([bug]))
+
+
+@pytest.fixture
+def lab(tmp_path, monkeypatch):
+    """A workspace, a canary store, an engine checkout with a pack store, and both pins stubbed."""
+    store, engine = tmp_path / "store", tmp_path / "engine"
+    for snapshot in ("snap", "invalid", "errored", "fail", "flaky"):
+        _canary(store, snapshot)
+    _canary(store, "poc", fix=True)
+    pack = engine / "store" / "packs" / "honk"
+    (pack / "targets").mkdir(parents=True)
+    (pack / "pack.json").write_text(json.dumps({"name": "honk"}))
+    (pack / "targets" / "t.json").write_text(json.dumps({"commit": SHA, "in_scope": ["A.sol"]}))
+    (pack / "win_conditions.json").write_text(json.dumps([{"id": "griefing"}, {"id": "theft-of-gas"}]))
+    monkeypatch.setenv(workspace.ENV_VAR, str(tmp_path / "ws"))
+    monkeypatch.setenv("ILAB_CANARY_STORE", str(store))
+    monkeypatch.setenv("FAKE_DRIVER_FLAKY", str(tmp_path / "flaky-seen"))
+    monkeypatch.setattr(illumina_interface, "root", lambda: engine)
+    monkeypatch.setattr(illumina_interface, "pin_sha", lambda path: ("a" if Path(path) == engine else "b") * 40)
+    monkeypatch.setattr(illumina_interface, "dirty", lambda path: False)
+    monkeypatch.setattr(replay, "forge_binary", lambda: "forge")
+    return tmp_path
+
+
+def _spec(lab: Path, canaries: list[str], wins: list[str] | None = None, seeds: int = 1) -> Path:
+    path = lab / "exp.json"
+    path.write_text(json.dumps({"name": "smoke", "canaries": canaries, "wins": wins or ["griefing"], "seeds": seeds}))
+    return path
+
+
+def _go(path: Path, **kwargs):
+    lines: list[str] = []
+    runner = LocalRunner(timeout_s=20, python=Path(sys.executable), module="fake_driver", pythonpath=[FAKES])
+    report = run.run_experiment(path, runner=runner, now=NOW, out=lines.append, **kwargs)
+    return report, lines
+
+
+def test_runs_the_matrix_end_to_end(lab):
+    report, lines = _go(_spec(lab, ["cb-snap"], ["theft-of-gas", "griefing"]))
+    assert report.ok and report.skipped == 0 and len(report.planned) == 2
+    assert [(c.win, c.status) for c in report.cells] == [("griefing", "valid"), ("theft-of-gas", "valid")]
+    assert len(facts.read_facts()) == 2 and all(r.spec == report.spec_hash for r in facts.read_facts())
+    record = json.loads(workspace.execution_record_path(report.label).read_text())
+    assert record["spec_hash"] == report.spec_hash and record["spec"]["name"] == "smoke"
+    assert record["azimo_sha"] == "a" * 40 and record["training_set_sha"] == "b" * 40
+    assert any("finished" in line for line in lines)
+
+
+def test_a_rerun_skips_finished_cells_even_after_attribution(lab):
+    path = _spec(lab, ["cb-snap"])
+    first, _ = _go(path)
+    assert "attributed" in [r["event"] for r in ledger.events()]  # the judge marked the run after it finished
+    again, lines = _go(path)
+    assert again.planned == [] and again.skipped == 1 and again.ok
+    assert again.cells[0].run_id == first.cells[0].run_id  # the summary is the spec's, not this execution's
+    assert workspace.execution_labels() == [first.label]  # nothing to run: no new execution is minted
+    assert len(facts.read_facts()) == 1
+
+
+def test_harvest_keeps_the_runner_outcome_after_attribution(lab):
+    _go(_spec(lab, ["cb-snap"]))
+    row = facts.read_facts()[0]
+    assert row.duration_s > 0  # attributed comes last in the ledger; duration lives on the finished row
+
+
+def test_a_run_that_never_hunted_is_invalid_and_requeues(lab):
+    path = _spec(lab, ["cb-invalid", "cb-snap"])
+    report, _ = _go(path)
+    assert not report.ok
+    assert {c.canary: c.status for c in report.cells} == {"cb-invalid": "invalid", "cb-snap": "valid"}
+    again, _ = _go(path)
+    assert len(again.planned) == 1 and "cb-invalid" in again.planned[0] and again.skipped == 1
+    assert again.label.endswith("-2")
+
+
+def test_a_run_whose_scan_errored_is_invalid(lab):
+    # found by the first live run: no provider key, the engine exits 0 with an errored scan record
+    path = _spec(lab, ["cb-errored"])
+    report, _ = _go(path)
+    assert not report.ok and report.cells[0].status == "invalid" and "Connection error" in report.cells[0].errored
+    assert "scan errored" in ledger.state_by_run()[report.cells[0].run_id]["reason"]
+    assert len(_go(path)[0].planned) == 1  # and it re-queues
+
+
+def test_a_failed_cell_is_reported_and_retried(lab):
+    path = _spec(lab, ["cb-fail"])
+    report, lines = _go(path)
+    assert not report.ok and report.cells[0].status == "failed"
+    assert any("FAILED" in line and "driver.log" in line for line in lines)
+    again, _ = _go(path)
+    assert len(again.planned) == 1
+
+
+def test_the_summary_takes_the_best_run_across_executions(lab):
+    path = _spec(lab, ["cb-flaky"])
+    first, _ = _go(path)
+    assert first.cells[0].status == "invalid"
+    again, _ = _go(path)
+    assert again.ok and again.cells[0].status == "valid" and again.cells[0].run_id.startswith(again.label)
+    assert len(facts.read_facts()) == 2  # both runs stay on file; the view picks the valid one
+
+
+def test_attribution_verdicts_reach_the_report(lab, monkeypatch):
+    monkeypatch.setattr(attribute.replay, "run", lambda workspace, **kw: {"result": "win" if kw.get("patch") is None else "fail"})
+    report, _ = _go(_spec(lab, ["cb-poc"]))
+    assert report.cells[0].verdicts == ["confirmed:b1"]
+    lines: list[str] = []
+    run.print_summary(report, out=lines.append)
+    assert any("attribution: confirmed:b1" in line for line in lines)
+
+
+def test_no_attribute_skips_the_judge(lab, monkeypatch):
+    monkeypatch.setattr(replay, "forge_binary", lambda: None)  # no forge needed when not attributing
+    report, _ = _go(_spec(lab, ["cb-snap"]), attribute_runs=False)
+    assert report.ok and "attributed" not in [r["event"] for r in ledger.events()]
+    lines: list[str] = []
+    run.print_summary(report, out=lines.append)
+    assert any("not attributed" in line for line in lines)
+
+
+def test_the_summary_says_when_a_canary_has_no_fix_patches(lab):
+    report, _ = _go(_spec(lab, ["cb-snap"]))
+    lines: list[str] = []
+    run.print_summary(report, out=lines.append)
+    assert any("no fix patches for this canary" in line for line in lines)
+
+
+def test_dry_run_prints_the_plan_and_writes_nothing(lab):
+    report, lines = _go(_spec(lab, ["cb-snap"], seeds=2), dry_run=True)
+    assert report.dry_run and len(report.planned) == 2 and report.blockers == []
+    assert sum("would run" in line for line in lines) == 2
+    assert not (lab / "ws").exists()
+    assert [c.status for c in report.cells] == ["not-run", "not-run"]
+
+
+def test_a_dirty_checkout_blocks_the_run(lab, monkeypatch):
+    monkeypatch.setattr(illumina_interface, "dirty", lambda path: True)
+    path = _spec(lab, ["cb-snap"])
+    with pytest.raises(ExperimentError, match="uncommitted changes"):
+        _go(path)
+    assert not (lab / "ws").exists()
+    dry, lines = _go(path, dry_run=True)
+    assert len(dry.blockers) == 2 and any("BLOCKED" in line for line in lines)  # engine + canary store
+    report, _ = _go(path, allow_dirty=True)
+    assert report.ok and json.loads(workspace.execution_record_path(report.label).read_text())["allow_dirty"] is True
+
+
+def test_missing_forge_blocks_only_when_attributing(lab, monkeypatch):
+    monkeypatch.setattr(replay, "forge_binary", lambda: None)
+    with pytest.raises(ExperimentError, match="forge not found"):
+        _go(_spec(lab, ["cb-snap"]))
+
+
+def test_a_spec_the_stores_reject_never_starts(lab):
+    with pytest.raises(ExperimentError, match="unknown canary"):
+        _go(_spec(lab, ["nope-nope"]), dry_run=True)
+    assert not (lab / "ws").exists()
+
+
+def test_cli_exit_codes(lab, monkeypatch, capsys):
+    fake = LocalRunner(timeout_s=20, python=Path(sys.executable), module="fake_driver", pythonpath=[FAKES])
+    monkeypatch.setattr(run, "LocalRunner", lambda **kwargs: fake)
+    path = _spec(lab, ["cb-snap"])
+    assert cli.main(["run", str(path), "--dry-run"]) == 2  # the engine venv does not exist yet
+    assert "engine venv is missing" in capsys.readouterr().out
+    python = lab / "engine" / ".venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.write_text("")
+    assert cli.main(["run", str(path), "--dry-run"]) == 0
+    assert cli.main(["run", str(path)]) == 0
+    assert "VALID" in capsys.readouterr().out
+    assert cli.main(["run", str(_spec(lab, ["cb-invalid"]))]) == 1  # ran, but no valid run: never about caught/missed
+    assert cli.main(["run", str(lab / "missing.json")]) == 2

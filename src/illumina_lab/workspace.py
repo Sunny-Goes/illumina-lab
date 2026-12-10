@@ -13,6 +13,7 @@ Layout:
     ├── ledger.jsonl                    # one row per run event (submit/start/finish/fail)
     ├── facts.jsonl                     # one row per harvested run
     ├── attributions.jsonl              # one row per judged PoC (latest-wins per (run_id, poc))
+    ├── artifacts/<label>/execution.json  # what one execution was asked to run (spec, hash, pins)
     ├── artifacts/<label>/<run_id>/     # what the lab wrote about a run (spec, state dump, logs)
     └── illumina-cache/beam/<label>/    # the driver's ILLUMINA_CACHE — azimo's evidence tree
                                         #   (its RUN_LABEL nests per-execution under it)
@@ -52,6 +53,11 @@ def attributions_path() -> Path:
 def artifacts_dir(label: str) -> Path:
     """Return the artifacts dir of one execution of an experiment."""
     return workspace_root() / "artifacts" / label
+
+
+def execution_record_path(label: str) -> Path:
+    """Return one execution's record: the spec it ran, its hash, and the pins (the hash alone cannot be traced back)."""
+    return artifacts_dir(label) / "execution.json"
 
 
 def run_dir(label: str, run_id: str) -> Path:
