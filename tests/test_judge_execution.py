@@ -184,3 +184,21 @@ def test_a_failure_midway_keeps_the_runs_already_judged(ws, store, monkeypatch):
     assert [r["run_id"] for r in results] == ["run-2"]
     assert sorted(run_id for run_id, _ in attribute.latest_attributions()) == ["run-1", "run-2"]
 
+
+def test_only_runs_the_ledger_calls_finished_are_judged(ws, store, monkeypatch, capsys):
+    # issue #17: a timed-out run has no error.json but the ledger calls it failed; a live run is still "running"
+    label = "exp-x-20261109-1"
+    cell = {"canary": "cb-snap", "win": "w", "seed": 1}
+    for run_id, events in (("run-done", ["running", "finished"]), ("run-timeout", ["running", "failed"]), ("run-live", ["running"]), ("run-nohunt", ["finished", "invalid"])):
+        _make_run(ws, label, run_id)
+        for event in events:
+            attribute.ledger.record_event(event, run_id=run_id, label=label, spec="s", cell=cell)
+    _make_run(ws, label, "run-unknown")  # no ledger rows at all: judged on its artifacts
+    _script_replay(monkeypatch)
+    assert attribute._print_execution_plan(label) == 0
+    plan = capsys.readouterr().out
+    assert "run-timeout [cb-snap]: not finished (ledger: failed) — skipped" in plan
+    assert "run-live [cb-snap]: not finished (ledger: running) — skipped" in plan
+    judged = [r["run_id"] for r in attribute.attribute_execution(label)]
+    assert judged == ["run-done", "run-nohunt", "run-unknown"]
+

@@ -42,7 +42,7 @@ Each subcommand owns its argparse (`illumina-lab <sub> --help`). Things the help
 
 - `run` exits 0 when every cell holds a valid run, 1 otherwise, 2 when it cannot run; caught/missed never affects it (D25). `--dry-run` writes nothing and exits 2 if something (missing engine venv, missing forge, a dirty vendor checkout) would block a real run. Rerunning the same file is how failed and invalid cells are retried.
 - `--strip` / `--target-dir` default to `1` / `.` for `replay`, `counterfactual` and single-run `attribute`, but azimo PoC workspaces materialize the target at `lib/target` rooted at a subtree, so real workspaces need `--strip 3 --target-dir lib/target`. `attribute --label` already defaults to those values.
-- `attribute --label` skips failed runs and runs already judged; `--force` re-attributes (how new fix patches reach old runs); `--dry-run` prints the plan and replays nothing.
+- `attribute --label` skips runs that did not finish (an `error.json`, or a ledger state of failed/running, which covers timeouts and live beams) and runs already judged; `--force` re-attributes (how new fix patches reach old runs); `--dry-run` prints the plan and replays nothing.
 - Single-run `attribute` exits 1 unless at least one verdict is `confirmed*`, so a non-zero exit is not necessarily a harness failure.
 - `certify` shells to the store's `ci/certify.sh` with `LAB_CMD` pointed back at this CLI: every bug with a fix and a reference PoC must win on the vulnerable snapshot and die on the fixed one.
 
