@@ -19,8 +19,12 @@ facts.py              run folder + final state → facts (D4)
 judge/                replay + counterfactual + attribute: PoC→bug attribution by
                       counterfactual replay against fix patches (D22); the per-bug
                       outcomes + failure taxonomy (D6) are deferred past v0
-fitness/              (planned) pluggable pure functions over facts, registered by name (D4)
-cli.py                the `illumina-lab` console script: run / replay / counterfactual / attribute / certify (D17)
+fitness/              pluggable pure functions over recorded results, registered by name (D4);
+                      strict-recall is the first (D27)
+score.py              `illumina-lab score`: gather facts + verdicts + bugs → a fitness function
+identity.py           an experiment resolved: spec + engine and canary-store commits → spec hash
+validity.py           did a run measure the detector at all (valid / invalid / failed)
+cli.py                the `illumina-lab` console script: run / score / replay / counterfactual / attribute / certify (D17)
 ```
 
 The optimizer is **not** a component — it is a separate repo behind the contract in D13.

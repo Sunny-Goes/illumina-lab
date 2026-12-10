@@ -42,7 +42,7 @@ from typing import Callable
 
 from pydantic import BaseModel, ConfigDict
 
-from illumina_lab import facts, naming, sources, workspace
+from illumina_lab import facts, identity, naming, score, sources, workspace
 from illumina_lab import illumina_interface as illumina
 from illumina_lab.canaries.loader import load_canary
 from illumina_lab.canaries.models import RegistryError
@@ -50,7 +50,6 @@ from illumina_lab.experiment import (
     ExperimentError,
     ExperimentSpec,
     RunSpec,
-    load_experiment,
 )
 from illumina_lab.judge import attribute, replay
 from illumina_lab.orchestrator import ledger
@@ -61,12 +60,11 @@ from illumina_lab.orchestrator.runner import (
     RunResult,
     timeout_from_env,
 )
+from illumina_lab.validity import STATUSES, invalid_reason, status_of
 
 #: How often the pool looks for a run that ended, seconds.
 POLL_S = 0.1
 
-#: A cell's status, best first — the summary shows the best run a cell has under the spec.
-STATUSES = ("valid", "invalid", "failed", "not-run")
 
 
 class CellOutcome(BaseModel):
@@ -106,29 +104,6 @@ class ExecutionReport(BaseModel):
     def ok(self) -> bool:
         """Return whether every cell of the matrix holds a valid run (D16: validity, never caught/missed)."""
         return bool(self.cells) and all(c.status == "valid" for c in self.cells)
-
-
-def invalid_reason(row: facts.FactsRow) -> str:
-    """Return why a finished run measured nothing, or "" when it is valid.
-
-    The engine exits 0 even when the hunt died — a missing provider key, a dropped
-    connection — and still writes a scan record, so "a scan exists" is not enough: the
-    scan must not have errored.
-    """
-    if row.engine_commit and row.azimo_sha and row.engine_commit != row.azimo_sha:
-        return f"the engine reports it ran commit {row.engine_commit[:12]}, not the {row.azimo_sha[:12]} this run was pinned to"
-    if row.coverage.scans == 0:
-        return "no llm_scan coverage record — the hunt never happened"
-    if row.coverage.errored:
-        return f"the scan errored — {row.coverage.errored}"
-    return ""
-
-
-def status_of(row: facts.FactsRow) -> str:
-    """Classify one harvested run: ``failed`` (no state dump), ``invalid`` (never hunted, or the hunt errored), else ``valid``."""
-    if not row.ok:
-        return "failed"
-    return "invalid" if invalid_reason(row) else "valid"
 
 
 def blockers(engine: sources.Checkout, store: sources.Checkout, *, attribute_runs: bool, allow_dirty: bool, check_engine_venv: bool) -> list[str]:
@@ -266,12 +241,27 @@ def run_experiment(
     injectable for tests (a fake driver); left unset, the cells run under the engine
     checkout's own interpreter.
     """
-    spec = load_experiment(path)
-    engine = sources.resolve("azimo", azimo)  # resolved once — everything below takes the pair from here
-    store = sources.resolve("training-set", training_set)
-    with sources.activated(engine, store):
+    experiment = identity.from_file(path, azimo=azimo, training_set=training_set)  # resolved once
+    return run_identified(experiment, parallel=parallel, attribute_runs=attribute_runs, dry_run=dry_run, allow_dirty=allow_dirty, runner=runner, now=now, out=out)
+
+
+def run_identified(
+    experiment: identity.Experiment,
+    *,
+    parallel: int = 1,
+    attribute_runs: bool = True,
+    dry_run: bool = False,
+    allow_dirty: bool = False,
+    runner: Runner | None = None,
+    now: datetime | None = None,
+    out: Callable[[str], None] = print,
+) -> ExecutionReport:
+    """Run an experiment whose engine and canary store are already resolved (``identity.from_file``)."""
+    if experiment.engine is None:
+        raise ExperimentError(f"experiment {experiment.spec.name!r} was identified for reading only — it names no engine checkout to run on")
+    with sources.activated(experiment.engine, experiment.store):
         return _run(
-            path, spec, engine, store,
+            Path(experiment.source), experiment.spec, experiment.engine, experiment.store,
             parallel=parallel, attribute_runs=attribute_runs, dry_run=dry_run, allow_dirty=allow_dirty, runner=runner, now=now, out=out,
         )
 
@@ -419,14 +409,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--training-set", metavar="COMMIT|BRANCH|DIR", help="the canary store to judge against: a commit, a branch, or a directory (default: the submodule pin)")
     args = p.parse_args(argv)
     try:
-        report = run_experiment(
-            args.experiment,
+        experiment = identity.from_file(args.experiment, azimo=args.azimo, training_set=args.training_set)
+        report = run_identified(
+            experiment,
             parallel=args.parallel,
             attribute_runs=not args.no_attribute,
             dry_run=args.dry_run,
             allow_dirty=args.allow_dirty,
-            azimo=args.azimo,
-            training_set=args.training_set,
         )
     except (ExperimentError, RegistryError, RuntimeError, sources.SourceError) as e:
         print(f"illumina-lab run: {e}")
@@ -434,6 +423,7 @@ def main(argv: list[str] | None = None) -> int:
     if report.dry_run:
         return 2 if report.blockers else 0
     print_summary(report)
+    print(score.headline(score.score_experiment(experiment)) + f"   (details: illumina-lab score {report.spec_hash})")
     return 0 if report.ok else 1
 
 

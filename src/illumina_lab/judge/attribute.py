@@ -74,7 +74,7 @@ def attribute_execution(
     root = workspace.artifacts_dir(label)
     if not root.is_dir():
         return []
-    attributed = set() if force else _attributed_run_ids()
+    attributed = set() if force else attributed_run_ids()
     states = ledger.state_by_run()
     ts = (now or datetime.now(timezone.utc)).isoformat()
     results: list[dict] = []
@@ -132,7 +132,7 @@ def _unfinished(run_artifacts: Path, states: dict[str, dict]) -> str:
     return ""
 
 
-def _attributed_run_ids() -> set[str]:
+def attributed_run_ids() -> set[str]:
     """Return the run ids already judged: rows in the attributions log or an `attributed` ledger event (zero-PoC runs)."""
     from_log = {row["run_id"] for row in read_attributions()}
     from_ledger = {row["run_id"] for row in ledger.events() if row["event"] == "attributed"}
@@ -221,7 +221,7 @@ def _print_execution_plan(label: str) -> int:
     if not root.is_dir():
         print(f"no artifacts for execution {label!r}")
         return 1
-    attributed = _attributed_run_ids()
+    attributed = attributed_run_ids()
     states = ledger.state_by_run()
     print(f"attribution plan for {label}:")
     for run_artifacts in sorted(root.iterdir()):

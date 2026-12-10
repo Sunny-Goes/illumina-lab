@@ -127,3 +127,19 @@ Also: the spec hash sorts `canaries` and `wins` (the matrix treats them as sets)
 - **Compatibility is checked per run.** Every canary of the spec is cross-checked against the chosen engine's pack store before anything is spawned. The lab's glue still assumes an engine shape (state keys, evidence layout): an arbitrary commit can be incompatible in ways the preflight cannot see.
 
 *Amends D9:* azimo is still a submodule, but its pin is now the **default** engine, not the only one. Removing the submodules — so that no commit of either repo is recorded in the lab at all — is a separate, later step: the real-store tripwire tests depend on them today.
+
+## D27 — `illumina-lab score`: strict recall, read from what is recorded
+
+`score` gives an experiment one number without running anything: it reads the facts rows, the current attribution verdicts and the canaries' bug lists, and applies a registered fitness function (`fitness/`, D4). The first is **strict recall**:
+
+    recall = caught / (caught + missed)
+
+- **Four states, two of them outside the fraction.** A bug is *caught* when a valid run holds a `confirmed:<bug>` verdict (any cell, any seed); *missed* when it was measured and nothing confirmed it; *not measured* when no valid, attributed run exists in its cell; *not scoreable* when it has no fix patch. The last two are reported beside the score and never counted as misses — a broken run or an uncurated bug says nothing about the detector.
+- **A bug is measured by its own win.** A beam hunts one win condition, so a bug is measured only by valid runs of its canary × its `win` (a bug that names no win is measured by any). An experiment that never runs that win leaves the bug not measured.
+- **Strict means a single-bug confirmation.** `confirmed-multiple` is flagged on the bug for review, not credited.
+- **Seeds are repetitions.** Caught means caught in at least one; the per-seed counts are shown.
+- **Incomplete experiments are scored and marked.** A score over a matrix with cells that have no valid, attributed run is printed with `INCOMPLETE`, not withheld.
+- **Judged against the experiment's own ground truth.** Bugs are read from the canary store at the training-set commit of the experiment's identity (D26), not from today's default.
+- **The value never sets an exit code** (D16): 0 when a score was produced, 2 when it could not be.
+
+Fitness stays out of the experiment's identity: it is chosen when results are read. `run` prints the headline after its summary. Comparing two experiments, a detector-level metric and cost metrics are later additions to the same registry.

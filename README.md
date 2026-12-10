@@ -70,11 +70,19 @@ uv run illumina-lab run experiments/honk-smoke.json --azimo master --training-se
 uv run illumina-lab run experiments/honk-smoke.json --azimo <sha>          # checked out and given its own venv on first use
 ```
 
+Scoring reads what is already recorded and runs nothing:
+
+```bash
+uv run illumina-lab score experiments/honk-smoke.json     # or: illumina-lab score <spec-hash>
+```
+
+Strict recall is bugs caught over bugs caught plus missed. A bug is caught when a PoC wins on the vulnerable code and dies with that bug's fix applied; bugs without a fix patch, and bugs whose cell has no valid run, are listed separately and never counted as misses.
+
 A real run needs the engine venv (`cd vendor/azimo && uv sync`), a provider key, and forge for attribution (or `--no-attribute`); it spends tokens. Rerunning the same file retries only the cells that have no valid run yet. The exit code says whether every cell holds a valid run — never whether a bug was caught.
 
 ## Status & roadmap
 
-v0 underway — the pipeline runs end to end behind `illumina-lab run`; the fitness registry and the miss taxonomy are next. See [docs/roadmap.md](docs/roadmap.md) for full milestone definitions and [docs/plans/v0.md](docs/plans/v0.md) for the PR plan.
+v0 underway — the pipeline runs end to end behind `illumina-lab run` and is scored by `illumina-lab score`; the miss taxonomy is next. No real run has yet produced a PoC, so no real score exists. See [docs/roadmap.md](docs/roadmap.md) for full milestone definitions and [docs/plans/v0.md](docs/plans/v0.md) for the PR plan.
 
 | milestone | goal |
 | --- | --- |

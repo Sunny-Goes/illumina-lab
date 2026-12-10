@@ -109,6 +109,16 @@ def resolve(name: str, source: str | None) -> Checkout:
     return Checkout(name=name, root=_materialize(name, sha), sha=sha, source=source, managed=True)
 
 
+def at(name: str, sha: str) -> Checkout:
+    """Return a checkout of a repo at exactly this commit — the default one when it already is there.
+
+    For readers that know the SHA an experiment was run on (a score, a report): no new
+    checkout is made when the default checkout sits at that commit.
+    """
+    default = resolve(name, None)
+    return default if default.sha == sha else resolve(name, sha)
+
+
 def _materialize(name: str, sha: str) -> Path:
     """Return the cached checkout of one commit, creating it (a detached worktree) on first use."""
     root = workspace.checkout_dir(name, sha)
