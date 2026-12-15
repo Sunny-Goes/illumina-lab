@@ -11,6 +11,7 @@ re-running (D4). Rows are flat and join-keyed (``run_id``), DB-mappable (D15).
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime, timezone
 from typing import Any
 
@@ -32,6 +33,37 @@ class CoverageFacts(BaseModel):
     hypotheses: int = 0
     scans: int = 0  # llm_scan entries — 0 means the hunt never happened (the invalid gate)
     errored: str = ""
+    errored_category: str = ""  # the engine's code for ``errored`` (azimo #253); "" on engines without codes
+    entries: list[dict] = []  # one compact record per detector branch, so a reader can drop a lost branch and keep the rest
+
+
+class RouteFacts(BaseModel):
+    """One route the detector checked, with the verdict each deterministic step recorded on it.
+
+    A copy of the engine's ``route_outcome``, flattened. Every field defaults, and the
+    verdict fields default to "not recorded" (``None`` / ``""``), never to a verdict: an
+    engine that did not write a field must not read as one that answered.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    route_id: str = ""
+    route_family_id: str = ""
+    file: str = ""  # the suspected bug site, as the engine names it (relative to the audit target)
+    function: str = ""  # the site's resolved function signature
+    lines: tuple[int, int] | None = None  # 1-based inclusive, when the engine recorded a range
+    selected_path_id: str = ""
+    public_path: list[str] = []
+    path_validated: bool | None = None
+    grounding_status: str = ""
+    repair_attempts: int | None = None
+    repair_outcome: str = ""
+    emission: str = ""
+    unresolved_reasons: list[str] = []
+    blocking_reasons: list[str] = []
+    evidence_files: list[str] = []
+    suppressed: bool | None = None  # None: no suppression decision was attached
+    suppression_code: str = ""
 
 
 class FactsRow(BaseModel):
@@ -59,6 +91,11 @@ class FactsRow(BaseModel):
     poc_runs: list[dict] = []
     attributions: list[dict] = []
     coverage: CoverageFacts = CoverageFacts()
+    routes: list[RouteFacts] = []
+    failures: list[dict] = []  # the engine's contained failures: stage, node, category, message
+    error_category: str = ""  # the run's own code; the engine sets it when a bug stopped a branch
+    error_category_version: int = 0  # the edition of the engine's code list; 0: the run carries no codes
+    run_schema_version: int = 0  # run.json's edition; 0: the file is absent or predates the field
     models: dict[str, str] = {}
     harvested_at: str = ""
 
@@ -98,6 +135,11 @@ def harvest_run(label: str, run_id: str, *, now: datetime | None = None) -> Fact
         poc_runs=state.get("poc_runs", []),
         attributions=workspace.read_json(workspace.illumina_cache() / "beam" / label / run_id / "attribution.json").get("records", []),
         coverage=_coverage_facts(_coverage_entries(state)),
+        routes=_route_facts(state),
+        failures=_dicts(run_json.get("failures") if "failures" in run_json else state.get("failures")),
+        error_category=run_json.get("error_category") or "",
+        error_category_version=_int(run_json.get("error_category_version")) or 0,
+        run_schema_version=_int(run_json.get("schema_version")) or 0,
         models=run_json.get("models", {}),
         harvested_at=harvested,
     )
@@ -134,7 +176,65 @@ def _coverage_facts(entries: list[dict]) -> CoverageFacts:
         hypotheses=sum(p.get("hypotheses") or 0 for p in probes),
         scans=len(scans),
         errored=next((c["errored"] for c in scans if c.get("errored")), ""),
+        errored_category=next((c.get("errored_category") or "" for c in scans if c.get("errored")), ""),
+        entries=[{k: c.get(k) for k in _ENTRY_KEYS} for c in entries],
     )
+
+
+_ENTRY_KEYS = ("kind", "detector", "invariant", "llm_calls", "candidates_proposed", "hypotheses", "errored", "errored_category", "second_exploration_errored", "skipped")
+
+
+def _route_facts(state: dict[str, Any]) -> list[RouteFacts]:
+    """Copy the detector's route outcomes out of a state dump; empty when the engine recorded none.
+
+    Harvest reads and never judges (D4, D28): a route's verdicts are copied as the
+    engine wrote them, a missing one stays "not recorded", and whether a route is
+    right, or lands on a known bug, is for a reader of the facts to say.
+    """
+    return [_route(r) for r in _dicts((state.get("detector_output") or {}).get("routes"))]
+
+
+def _route(route: dict[str, Any]) -> RouteFacts:
+    site = route.get("bug_site") if isinstance(route.get("bug_site"), dict) else {}
+    span = site.get("source_range") if isinstance(site.get("source_range"), dict) else {}
+    start, end = _int(span.get("start_line")), _int(span.get("end_line"))
+    suppression = route.get("suppression") if isinstance(route.get("suppression"), dict) else None
+    validated, suppressed = route.get("path_validated"), (suppression or {}).get("suppressed")
+    return RouteFacts(
+        route_id=_str(route.get("route_id")),
+        route_family_id=_str(route.get("route_family_id")),
+        file=_str(site.get("file")),
+        function=_str(site.get("function_signature")),
+        lines=(start, end) if start is not None and end is not None else None,
+        selected_path_id=_str(route.get("selected_path_id")),
+        public_path=_strs(route.get("public_path")),
+        path_validated=validated if isinstance(validated, bool) else None,
+        grounding_status=_str(route.get("grounding_status")),
+        repair_attempts=_int(route.get("repair_attempts")),
+        repair_outcome=_str(route.get("repair_outcome")),
+        emission=_str(route.get("emission")),
+        unresolved_reasons=_strs(route.get("unresolved_reasons")),
+        blocking_reasons=_strs(route.get("blocking_reasons")),
+        evidence_files=_strs(route.get("evidence_files")),
+        suppressed=suppressed if isinstance(suppressed, bool) else None,
+        suppression_code=_str((suppression or {}).get("code")),
+    )
+
+
+def _str(value: Any) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _int(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _strs(value: Any) -> list[str]:
+    return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+
+def _dicts(value: Any) -> list[dict]:
+    return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
 
 
 def read_facts() -> list[FactsRow]:
@@ -159,3 +259,49 @@ def harvest_execution(label: str, *, now: datetime | None = None) -> list[FactsR
             for row in new:
                 f.write(row.model_dump_json() + "\n")
     return new
+
+
+def rebuild(*, now: datetime | None = None) -> tuple[int, int]:
+    """Re-derive facts.jsonl from the artifacts; return (rows re-harvested, rows kept as they were).
+
+    Harvest is idempotent per run, so a row written before harvest learned a field
+    never gains it. Facts are a view (D4), so the remedy is to derive the view again:
+    every run whose artifact directory still exists is harvested afresh, including
+    runs no row covered yet, and a row whose artifacts are gone is kept untouched.
+    The file is replaced in one step, so a reader never sees half of it.
+    """
+    fresh: dict[str, FactsRow] = {}
+    for label in workspace.execution_labels():
+        for d in sorted(workspace.artifacts_dir(label).iterdir()):
+            if d.is_dir():
+                fresh[d.name] = harvest_run(label, d.name, now=now)
+    rows, kept = [], 0
+    for old in read_facts():
+        if old.run_id in fresh:
+            rows.append(fresh.pop(old.run_id))
+        else:
+            rows.append(old)
+            kept += 1
+    rows.extend(fresh.values())
+    path = workspace.facts_path()
+    if rows:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text("".join(row.model_dump_json() + "\n" for row in rows), encoding="utf-8")
+        os.replace(tmp, path)
+    return len(rows) - kept, kept
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run ``illumina-lab harvest``: re-derive the facts from the recorded artifacts."""
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        prog="illumina-lab harvest",
+        description="Re-derive facts.jsonl from the run artifacts already in the workspace. Runs nothing and judges nothing: "
+        "use it after harvest learns a new field, so that rows written earlier gain it.",
+    )
+    parser.parse_args(argv)
+    harvested, kept = rebuild()
+    print(f"facts: {harvested} row(s) re-derived from artifacts, {kept} kept (artifacts no longer present) → {workspace.facts_path()}")
+    return 0
