@@ -72,3 +72,12 @@ def from_hash(prefix: str) -> Experiment:
     else:
         store = sources.at("training-set", record["training_set_sha"])
     return Experiment(spec=ExperimentSpec(**record["spec"]), spec_hash=digest, azimo_sha=record["azimo_sha"], store=store, source=record.get("source", ""))
+
+
+def named(experiment: str, *, azimo: str | None = None, training_set: str | None = None) -> Experiment:
+    """Identify the experiment a reader's command line names: a file (plus its run inputs) or a spec hash."""
+    if Path(experiment).is_file():
+        return from_file(Path(experiment), azimo=azimo, training_set=training_set)
+    if azimo or training_set:
+        raise ExperimentError("--azimo / --training-set go with an experiment file; a spec hash already names both commits")
+    return from_hash(experiment)

@@ -19,7 +19,6 @@ never depends on the value (D16).
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 from typing import Callable
 
 from illumina_lab import facts, fitness, identity, sources
@@ -89,12 +88,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--json", action="store_true", help="print the score as JSON instead of the readable table")
     args = p.parse_args(argv)
     try:
-        if Path(args.experiment).is_file():
-            experiment = identity.from_file(Path(args.experiment), azimo=args.azimo, training_set=args.training_set)
-        elif args.azimo or args.training_set:
-            raise ExperimentError("--azimo / --training-set go with an experiment file; a spec hash already names both commits")
-        else:
-            experiment = identity.from_hash(args.experiment)
+        experiment = identity.named(args.experiment, azimo=args.azimo, training_set=args.training_set)
         score = score_experiment(experiment, args.fitness)
     except (ExperimentError, RegistryError, RuntimeError, ValueError, sources.SourceError) as e:
         print(f"illumina-lab score: {e}")
