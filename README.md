@@ -76,6 +76,14 @@ Scoring reads what is already recorded and runs nothing:
 uv run illumina-lab score experiments/honk-smoke.json     # or: illumina-lab score <spec-hash>
 ```
 
+Health is a separate question from the score: did the engine behave as designed in those runs?
+
+```bash
+uv run illumina-lab health experiments/honk-smoke.json    # or: illumina-lab health <spec-hash>
+```
+
+It prints one answer per control. A control judges one requirement from azimo's `agents/requirements.md` on the recorded runs and answers pass, fail or no data. The first, for R2, fails when a deterministic step gave the same verdict for every route (three routes or more). A fail is a reason to look at the step, not proof that it is broken.
+
 If harvest has learned a field since a run was recorded, `uv run illumina-lab harvest` derives `facts.jsonl` again from the stored artifacts, so older rows gain it. It runs and judges nothing.
 
 Strict recall is bugs caught over bugs caught plus missed. A bug is caught when a PoC wins on the vulnerable code and dies with that bug's fix applied; bugs without a fix patch, and bugs whose cell has no valid run, are listed separately and never counted as misses.
