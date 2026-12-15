@@ -143,3 +143,15 @@ Also: the spec hash sorts `canaries` and `wins` (the matrix treats them as sets)
 - **The value never sets an exit code** (D16): 0 when a score was produced, 2 when it could not be.
 
 Fitness stays out of the experiment's identity: it is chosen when results are read. `run` prints the headline after its summary. Comparing two experiments, a detector-level metric and cost metrics are later additions to the same registry.
+
+## D28 — Route outcomes and failure codes in the facts; the facts can be rebuilt
+
+The detector records, for every route it checked, the verdict each deterministic step gave it. Harvest now copies those records into the facts row (`routes`), next to the failure codes the engine writes since azimo #253.
+
+- **Harvest reads and never judges** (D4). A route is copied as the engine wrote it: its site (file, function signature, line range), `path_validated`, `grounding_status`, `repair_outcome`, `emission`, the suppression decision and the reasons. Whether a route is right, lands on a known bug, or shows a step misbehaving is for a reader of the facts to say: a control or a fitness function ([#34](https://github.com/Sunny-Goes/illumina-lab/issues/34)), never harvest.
+- **"Not recorded" is not a verdict.** A field the engine did not write is `None` or empty in the facts, never `False` and never a status. A run from an engine without route outcomes has an empty list.
+- **Failure codes are copied with their edition.** The row carries the engine's `failures` list, the run's `error_category`, `error_category_version` and `run.json`'s `schema_version`; the coverage facts carry `errored_category` and one compact entry per detector branch. A version of 0 means the run carries no codes. The lab does not yet act on a code: validity (D16) still reads `errored`.
+- **The reader is checked against the engine.** A tripwire test has the pinned engine build and dump a route outcome, and fails when harvest leaves one of its fields unread.
+- **`illumina-lab harvest` rebuilds the view.** Harvest is idempotent per run, so a row written before harvest learned a field never gains it. Because the facts are a view over the artifacts (D4, D15), the remedy is to derive them again: every run whose artifacts exist is harvested afresh, a row whose artifacts are gone is kept as it was, and the file is replaced in one step. Nothing is run or judged.
+
+*Amends D4's "idempotent per run_id":* that still describes `run`'s own harvest. The rebuild is the one path that rewrites `facts.jsonl`, and it only ever writes what the artifacts say.
