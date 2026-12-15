@@ -76,6 +76,8 @@ Scoring reads what is already recorded and runs nothing:
 uv run illumina-lab score experiments/honk-smoke.json     # or: illumina-lab score <spec-hash>
 ```
 
+If harvest has learned a field since a run was recorded, `uv run illumina-lab harvest` derives `facts.jsonl` again from the stored artifacts, so older rows gain it. It runs and judges nothing.
+
 Strict recall is bugs caught over bugs caught plus missed. A bug is caught when a PoC wins on the vulnerable code and dies with that bug's fix applied; bugs without a fix patch, and bugs whose cell has no valid run, are listed separately and never counted as misses.
 
 A real run needs the engine venv (`cd vendor/azimo && uv sync`), a provider key, and forge for attribution (or `--no-attribute`); it spends tokens. Rerunning the same file retries only the cells that have no valid run yet. The exit code says whether every cell holds a valid run — never whether a bug was caught.

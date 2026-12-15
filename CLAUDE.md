@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 illumina-lab is the evaluation harness for **illumina** (repo `Sunny-Goes/azimo`, Python package `illumina`), a smart-contract auditing engine. The lab runs illumina "beams" against **canaries** (codebases pinned at a commit with known, documented bugs), harvests each run into **facts**, and judges which planted bugs a run actually caught. The engine under test and the ground truth both live in pinned git submodules under `vendor/`; this repo holds only the glue.
 
-Vocabulary used everywhere in code and docs: canary, beam (one pack × one win condition), run matrix (canary × win × seed), facts, fitness, folds. Decisions are numbered **D1–D27** in `docs/decisions.md` and cited by number in docstrings; read the relevant D-entry before changing behavior it governs.
+Vocabulary used everywhere in code and docs: canary, beam (one pack × one win condition), run matrix (canary × win × seed), facts, fitness, folds. Decisions are numbered **D1–D28** in `docs/decisions.md` and cited by number in docstrings; read the relevant D-entry before changing behavior it governs.
 
 ## Commands
 
@@ -33,6 +33,7 @@ uv run ruff check .
 uv run illumina-lab run experiments/honk-smoke.json [--dry-run] [--parallel N] [--no-attribute] [--allow-dirty]             # one experiment file, end to end
 uv run illumina-lab run <exp.json> --azimo <sha|branch|dir> --training-set <sha|branch|dir>                                # on another engine / canary store (D26)
 uv run illumina-lab score <exp.json | spec-hash> [--azimo X --training-set Y] [--fitness strict-recall] [--json]            # score recorded results; runs nothing (D27)
+uv run illumina-lab harvest                                                                                                # re-derive facts.jsonl from the recorded artifacts; runs and judges nothing (D28)
 uv run illumina-lab replay <workspace> [--patch P --strip 3 --target-dir lib/target]
 uv run illumina-lab counterfactual <workspace> --canary-dir <dir> --bug <id> --strip 3 --target-dir lib/target
 uv run illumina-lab attribute <beam-run-dir> --canary-dir <dir> --strip 3 --target-dir lib/target [--no-write] [--json]   # single run
@@ -87,16 +88,18 @@ orchestrator/      matrix.py (validate_experiment, expand → RunSpecs in determ
                    concurrency and reaps whichever run ends first — D25)
 driver.py          runs inside azimo's venv: stamps env + provenance.json, calls illumina.cli.run_graph(run_id=…),
                    dumps state.json (or error.json + exit 1)
-facts.py           harvest_run / harvest_execution: artifacts → one FactsRow per run in facts.jsonl (idempotent per run_id)
+facts.py           harvest_run / harvest_execution: artifacts → one FactsRow per run in facts.jsonl (idempotent per run_id);
+                   RouteFacts (the detector's per-route verdicts) and the engine's failure codes ride the row (D28);
+                   rebuild() / `illumina-lab harvest` derive the whole file again
 judge/             replay.py (scratch-copy forge replay → win/fail/build-error/error)
                    counterfactual.py (vulnerable vs fixed replay → verdict table)
                    attribute.py (attribute_run: every PoC × every fix-carrying bug → attribution.json;
                    attribute_execution: every finished run of a label → attributions.jsonl + `attributed` event)
-cli.py             `illumina-lab` dispatch: run / score / replay / counterfactual / attribute / certify
+cli.py             `illumina-lab` dispatch: run / score / harvest / replay / counterfactual / attribute / certify
 workspace.py       the ONLY module that knows where the lab persists (D15)
 ```
 
-Not yet built (v0 plan PR 10 in `docs/plans/v0.md`): the per-bug miss taxonomy. Also absent: comparing two experiments' scores, any detector-level metric, and token/cost facts. The engine and the canary store are run inputs (D26), but the submodules are still there as the defaults and as the subject of the real-store tripwire tests; removing them is not done. Plan PR numbers and GitHub PR numbers differ (the stack was restacked), so cite which one you mean.
+Not yet built (v0 plan PR 10 in `docs/plans/v0.md`): the per-bug miss taxonomy. Also absent: comparing two experiments' scores, any detector-level metric, controls and a health report (issue #34; only their input, route outcomes in the facts, is built), and token/cost facts. Nothing acts on the engine's failure codes yet: validity still reads the free-text `errored`. The engine and the canary store are run inputs (D26), but the submodules are still there as the defaults and as the subject of the real-store tripwire tests; removing them is not done. Plan PR numbers and GitHub PR numbers differ (the stack was restacked), so cite which one you mean.
 
 Status docs can lag the code: the "Status" section of `docs/plans/v0.md` is the most current. Trust `git log` and the code over it. In `docs/decisions.md`, an italic "Amended" or "Superseded" note under an entry overrides the entry's original text.
 
@@ -104,7 +107,7 @@ Status docs can lag the code: the "Status" section of `docs/plans/v0.md` is the 
 
 **The leak boundary is a type boundary (D8/D20).** `CanaryPointer` (id, pack, target, snapshot_sha, target_subdir) has no ground-truth fields and is the *only* canary type execution stages (matrix, runner, driver, RunSpec) may touch. `Canary` (pointer + `bugs`) is judge-side only. `BugEntry.fix` / `sites` / `reference_poc` must never reach a RunSpec or a subprocess env. Do not add ground-truth fields to the pointer or to RunSpec (`RunSpec.azimo_sha`, the engine commit a cell must run on, is execution identity, not ground truth). Layout metadata is allowed on the pointer: `target_subdir` (D24, the in-repo subtree materialized as the audit/PoC target, path-validated) lives there precisely because it is not ground truth.
 
-**Facts are a view, never the truth (D4/D15).** Truth is the run artifacts (`artifacts/<label>/<run_id>/{state,runspec,provenance,error}.json`, azimo's `run.json`, the ledger). Harvest reads them generously and never computes judgments. In particular harvest *reads* `attribution.json`; it never replays. Because harvest is idempotent per `run_id`, a re-attribution does not update an already-harvested facts row — the current judgment view is `attributions.jsonl` (latest row per `(run_id, poc)`, via `attribute.latest_attributions()`), which is append-only so re-judging against new ground truth never rewrites history. `run`'s summary reads verdicts from that view (falling back to the facts row), so it reflects a later `attribute --force`; anything else that needs a verdict should do the same, not read `FactsRow.attributions`. Adding a metric must never require re-running experiments.
+**Facts are a view, never the truth (D4/D15).** Truth is the run artifacts (`artifacts/<label>/<run_id>/{state,runspec,provenance,error}.json`, azimo's `run.json`, the ledger). Harvest reads them generously and never computes judgments. In particular harvest *reads* `attribution.json`; it never replays. Harvest copies route outcomes and failure codes as the engine wrote them; a field the engine did not write stays `None` or empty, never a verdict (D28). Because harvest is idempotent per `run_id`, a re-attribution does not update an already-harvested facts row (only `illumina-lab harvest`, which rebuilds every row from the artifacts, does) — the current judgment view is `attributions.jsonl` (latest row per `(run_id, poc)`, via `attribute.latest_attributions()`), which is append-only so re-judging against new ground truth never rewrites history. `run`'s summary reads verdicts from that view (falling back to the facts row), so it reflects a later `attribute --force`; anything else that needs a verdict should do the same, not read `FactsRow.attributions`. Adding a metric must never require re-running experiments.
 
 **One storage seam (D15).** All paths go through `workspace.py`, which also holds the one tolerant artifact reader (`workspace.read_json`: absent or malformed reads as `{}`). Layout under `$ILAB_WORKSPACE` (default `<repo>/runs/`, gitignored): `ledger.jsonl`, `facts.jsonl`, `attributions.jsonl`, `checkouts/<repo>/<sha>/` (a cache of commits named as run inputs; deletable, but run `git -C vendor/<repo> worktree prune` afterwards or let the next run do it), `artifacts/<label>/execution.json` (what the execution was asked to run), `artifacts/<label>/<run_id>/`, `illumina-cache/beam/<label>/<run_id>/` (azimo's evidence tree, incl. `poc/*/attempt-*/`). Records are flat, join-keyed on `run_id`, DB-mappable.
 
