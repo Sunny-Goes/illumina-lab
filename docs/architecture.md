@@ -24,6 +24,7 @@ fitness/              pluggable pure functions over recorded results, registered
 score.py              `illumina-lab score`: gather facts + verdicts + bugs → a fitness function
 controls/             the registry of pure functions ControlInput → ControlResult (D29); constant_verdict.py (R2) is the first
 health.py             `illumina-lab health`: gather an experiment's facts → the answer of every control
+compare.py            `illumina-lab compare`: two experiments → cells, score and health over the cells valid on both (D30)
 identity.py           an experiment resolved: spec + engine and canary-store commits → spec hash
 validity.py           did a run measure the detector at all (valid / invalid / failed)
 cli.py                the `illumina-lab` console script: run / score / replay / counterfactual / attribute / certify (D17)
