@@ -25,7 +25,8 @@ from illumina_lab import controls, facts, identity, sources
 from illumina_lab.canaries.models import RegistryError
 from illumina_lab.experiment import ExperimentError
 
-_SHOWN = {"pass": "pass", "fail": "FAIL", "no-data": "no data"}
+#: How an answer is printed; a fail is the one in capitals.
+SHOWN = {"pass": "pass", "fail": "FAIL", "no-data": "no data"}
 
 
 def gather(experiment: identity.Experiment) -> controls.ControlInput:
@@ -45,10 +46,10 @@ def print_report(experiment: identity.Experiment, results: list[controls.Control
     out(f"engine: azimo {experiment.azimo_sha[:12]}  canary store: training-set {experiment.training_set_sha[:12]}")
     for result in results:
         out("")
-        out(f"{result.requirement} {result.control}: {_SHOWN[result.answer]}   {result.routes} route(s) in {result.valid_runs} valid run(s) of {result.runs}")
+        out(f"{result.requirement} {result.control}: {SHOWN[result.answer]}   {result.routes} route(s) in {result.valid_runs} valid run(s) of {result.runs}")
         for step in result.steps:
             counts = ", ".join(f"{verdict} {n}" for verdict, n in step.verdicts.items()) or "no route recorded a verdict"
-            out(f"  {step.step:16} {_SHOWN[step.answer]:8} {counts}")
+            out(f"  {step.step:16} {SHOWN[step.answer]:8} {counts}")
         if any(step.answer == "no-data" for step in result.steps):
             out(f"  no data: a step with one verdict needs {result.minimum_routes} route(s) or more to fail")
     if not results:

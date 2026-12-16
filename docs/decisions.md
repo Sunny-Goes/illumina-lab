@@ -170,3 +170,17 @@ A **control** is a third way of reading an experiment, beside validity (D16: did
 - **Seen to fail on fabricated facts only.** The requirements file asks that a control has been seen to fail. This one has, in tests, on rows written by hand. No recorded run in the lab has yet proposed a route, so it has not been seen to fail, or pass, on a real one.
 
 Not built: other controls, and the comparison of two experiments ([#34](https://github.com/Sunny-Goes/illumina-lab/issues/34), deliverable 4). The engine's failure codes (D28) are not used: the facts do not link a route to the detector branch that produced it, so there is nothing at route level to leave out, and a run whose scan was lost is already invalid.
+
+## D30 — `illumina-lab compare`: two experiments side by side, over their common cells
+
+`compare` prints two experiments next to each other: their cells, their score and their health. Its first use is the question a fix asks, the same experiment file on the engine commit before the fix and on the commit of the fix.
+
+- **Nothing new is computed.** The score is the fitness function's (D27) and the health is the controls' (D29), each applied to both sides. The comparison is a view, like both.
+- **Over the common cells only.** A cell is a canary × win. Both sides are scored and judged only on the cells that hold a valid run on both, so a cell lost to a provider failure on one side cannot pass for a change in the engine. The cells left out are listed with the status each side holds. Seeds are repetitions (D10): they are counted, not paired. Each side's own full numbers remain what `score` and `health` print.
+- **No winner.** The report says what moved (a bug from missed to caught, a step from fail to pass) and never which side is better. With few seeds a change can be noise, and the lab has no repeated-run statistics.
+- **Differences are named, never refused.** The report states everything that differs between the two identities: the engine commit, the canary store commit, any field of the spec. Comparing two models on one engine is as legitimate as comparing two engines on one spec, so nothing is rejected; a reader who wanted one difference sees whether there is more than one.
+- **A change in what runs record is flagged.** When the valid runs of the two sides carry different editions of `run.json` or of the engine's failure codes (D28), the report warns that a field may not mean the same on both sides.
+- **Two ways to name the pair.** Two experiments already run, each by spec hash (or a file on the default engine); or one file with `--baseline` and `--candidate`, the two engine commits. As with `score --azimo`, naming a commit checks it out under the workspace.
+- **Exit code:** 0 when a comparison was produced, 2 when it could not be (D16).
+
+Health is compared in routes, as the R2 control counts them, not as "k of N runs".

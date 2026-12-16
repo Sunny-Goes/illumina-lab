@@ -84,6 +84,15 @@ uv run illumina-lab health experiments/honk-smoke.json    # or: illumina-lab hea
 
 It prints one answer per control. A control judges one requirement from azimo's `agents/requirements.md` on the recorded runs and answers pass, fail or no data. The first, for R2, fails when a deterministic step gave the same verdict for every route (three routes or more). A fail is a reason to look at the step, not proof that it is broken.
 
+To see what a change to the engine did, compare the same experiment on two engine commits:
+
+```bash
+uv run illumina-lab compare <baseline-spec-hash> <candidate-spec-hash>
+uv run illumina-lab compare experiments/honk-smoke.json --baseline <commit> --candidate <commit>
+```
+
+It shows the score and the health of both sides over the cells that are valid on both, lists the cells left out, and names everything that differs between the two. It reports what moved and does not say which side is better.
+
 If harvest has learned a field since a run was recorded, `uv run illumina-lab harvest` derives `facts.jsonl` again from the stored artifacts, so older rows gain it. It runs and judges nothing.
 
 Strict recall is bugs caught over bugs caught plus missed. A bug is caught when a PoC wins on the vulnerable code and dies with that bug's fix applied; bugs without a fix patch, and bugs whose cell has no valid run, are listed separately and never counted as misses.
