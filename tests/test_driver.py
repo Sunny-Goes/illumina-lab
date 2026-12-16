@@ -111,6 +111,33 @@ def test_a_cell_pinned_to_another_engine_commit_refuses_to_run(tmp_path):
     assert "engine mismatch" in err["traceback"]
 
 
+def test_stop_after_reaches_the_engine_only_when_the_cell_names_it(tmp_path):
+    seen: list[dict] = []
+    cli = types.ModuleType("illumina.cli")
+
+    def run_graph(pack, thread_id, win, run_id, stop_after=""):
+        seen.append({"stop_after": stop_after})
+        return None, {"findings": []}
+
+    cli.run_graph = run_graph
+    sys.modules["illumina"] = types.ModuleType("illumina")
+    sys.modules["illumina.cli"] = cli
+    spec_path = tmp_path / "spec.json"
+    for cell in (SPEC, SPEC.model_copy(update={"stop_after": "detector"})):
+        spec_path.write_text(cell.model_dump_json())
+        assert driver.main([str(spec_path)]) == 0
+    assert seen == [{"stop_after": ""}, {"stop_after": "detector"}]
+
+
+def test_an_engine_that_cannot_stop_early_refuses_a_detector_only_cell(tmp_path):
+    _fake_illumina()  # its run_graph takes no stop_after: it would run the whole beam
+    spec_path = tmp_path / "spec.json"
+    spec_path.write_text(SPEC.model_copy(update={"stop_after": "detector"}).model_dump_json())
+    assert driver.main([str(spec_path)]) == 1
+    err = json.loads((workspace.run_dir(SPEC.label, SPEC.run_id) / "error.json").read_text())
+    assert "cannot stop a beam after the detector" in err["traceback"]
+
+
 def test_main_error_path(tmp_path):
     _fake_illumina(error="boom")
     spec_path = tmp_path / "spec.json"

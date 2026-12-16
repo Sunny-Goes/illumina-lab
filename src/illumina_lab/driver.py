@@ -8,7 +8,8 @@ PYTHONPATH (D9). The driver stamps the run's env *before* importing illumina
 final state to ``artifacts/<label>/<run_id>/state.json``. A failure writes
 ``error.json`` (traceback included) and exits 1; the ledger's failed/finished
 comes from the exit code. API keys arrive via the inherited environment — the
-driver never touches a key file.
+driver never touches a key file. A RunSpec with ``stop_after`` ends the beam
+after that stage (D31).
 """
 
 from __future__ import annotations
@@ -88,6 +89,21 @@ def apply_env(spec: Any) -> None:
     os.environ.update(stamp_env(spec))
 
 
+def _stage_input(spec: Any, run_graph: Any) -> dict[str, str]:
+    """Return the ``stop_after`` argument for the engine's entry point; nothing for a whole beam (D31).
+
+    An engine from before the argument existed would run the whole beam under a spec
+    that says otherwise, so it is refused here, before the beam starts.
+    """
+    import inspect
+
+    if not spec.stop_after:
+        return {}
+    if "stop_after" not in inspect.signature(run_graph).parameters:
+        raise RuntimeError(f"this engine cannot stop a beam after the {spec.stop_after}: its run_graph takes no stop_after")
+    return {"stop_after": spec.stop_after}
+
+
 def _default(o: Any) -> Any:
     """Serialize the final state's leaves: pydantic models, dataclasses, Paths, sets; else str."""
     from pydantic import BaseModel
@@ -124,7 +140,7 @@ def main(argv: list[str]) -> int:
             raise RuntimeError(f"engine mismatch: this cell is pinned to azimo {spec.azimo_sha[:12]}, the engine checkout is at {provenance.azimo_sha[:12]}")
         from illumina.cli import run_graph
 
-        _, state = run_graph(spec.pack, thread_id=spec.run_id, win=spec.win, run_id=spec.run_id)
+        _, state = run_graph(spec.pack, thread_id=spec.run_id, win=spec.win, run_id=spec.run_id, **_stage_input(spec, run_graph))
         (run / "state.json").write_text(json.dumps(state, default=_default, indent=1) + "\n", encoding="utf-8")
     except Exception:
         (run / "error.json").write_text(json.dumps({"traceback": traceback.format_exc()}, indent=1) + "\n", encoding="utf-8")

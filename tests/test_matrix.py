@@ -74,3 +74,9 @@ def test_real_stores_validate_and_expand():
     cells = expand(spec, "exp-00000000-honk-smoke-20261103-1")
     assert len(cells) == 1
     assert cells[0].pack == "honk" and cells[0].target == "precompile-success-unchecked"
+
+
+def test_expand_carries_stop_after_into_every_cell(tmp_path):
+    _canary_store(tmp_path / "reg")
+    spec = ExperimentSpec(name="e", canaries=["cb-snap"], wins=["griefing"], seeds=2, stop_after="detector")
+    assert [c.stop_after for c in expand(spec, "exp-deadbeef-e-20261103-1", store_root=tmp_path / "reg")] == ["detector", "detector"]

@@ -40,8 +40,12 @@ def spec_hash(spec: ExperimentSpec, azimo_sha: str, training_set_sha: str) -> st
 
     ``canaries`` and ``wins`` are sets to the matrix (expansion sorts them), so they are
     sorted here too: reordering a list in the file is the same experiment, not a new one.
+    An unset ``stop_after`` is left out, so a whole-beam spec keeps the hash it had
+    before the field existed (D31).
     """
     content = {**spec.model_dump(), "canaries": sorted(spec.canaries), "wins": sorted(spec.wins)}
+    if not spec.stop_after:
+        del content["stop_after"]
     blob = json.dumps(
         {"spec": content, "azimo": azimo_sha, "training_set": training_set_sha},
         sort_keys=True,

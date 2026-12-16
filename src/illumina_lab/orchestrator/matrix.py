@@ -57,6 +57,7 @@ def expand(spec: ExperimentSpec, label: str, *, store_root: Path | None = None, 
                         win=win,
                         seed=seed,
                         models=spec.models,
+                        stop_after=spec.stop_after,
                         azimo_sha=azimo_sha,
                     )
                 )
