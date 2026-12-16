@@ -56,7 +56,7 @@ When the lab launches a beam, the subprocess runs *azimo's* interpreter (`vendor
 
 ## Running an experiment
 
-An experiment is a JSON file naming a run matrix (`canaries` × `wins` × `seeds`, plus optional `models`):
+An experiment is a JSON file naming a run matrix (`canaries` × `wins` × `seeds`, plus optional `models` and `stop_after`):
 
 ```bash
 uv run illumina-lab run experiments/honk-smoke.json --dry-run   # identity, plan, and anything blocking a real run
@@ -69,6 +69,8 @@ By default the engine and the canaries are the submodule pins. `--azimo` and `--
 uv run illumina-lab run experiments/honk-smoke.json --azimo master --training-set main --dry-run
 uv run illumina-lab run experiments/honk-smoke.json --azimo <sha>          # checked out and given its own venv on first use
 ```
+
+With `"stop_after": "detector"` in the file, every beam ends after the detector: no decider, no PoC and nothing to attribute. Such an experiment has a health report and no recall. It needs an engine that knows the input.
 
 Scoring reads what is already recorded and runs nothing:
 

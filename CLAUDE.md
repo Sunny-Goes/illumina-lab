@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 illumina-lab is the evaluation harness for **illumina** (repo `Sunny-Goes/azimo`, Python package `illumina`), a smart-contract auditing engine. The lab runs illumina "beams" against **canaries** (codebases pinned at a commit with known, documented bugs), harvests each run into **facts**, and judges which planted bugs a run actually caught. The engine under test and the ground truth both live in pinned git submodules under `vendor/`; this repo holds only the glue.
 
-Vocabulary used everywhere in code and docs: canary, beam (one pack × one win condition), run matrix (canary × win × seed), facts, fitness, folds. Decisions are numbered **D1–D30** in `docs/decisions.md` and cited by number in docstrings; read the relevant D-entry before changing behavior it governs.
+Vocabulary used everywhere in code and docs: canary, beam (one pack × one win condition), run matrix (canary × win × seed), facts, fitness, folds. Decisions are numbered **D1–D31** in `docs/decisions.md` and cited by number in docstrings; read the relevant D-entry before changing behavior it governs.
 
 ## Commands
 
@@ -49,6 +49,7 @@ Each subcommand owns its argparse (`illumina-lab <sub> --help`). Things the help
 - `--azimo` / `--training-set` default to the submodule pins. A branch is fetched and resolved to its remote head at that moment; only the SHA is recorded, so the same command on another day can be a different experiment. A named commit is checked out under `$ILAB_WORKSPACE/checkouts/<repo>/<sha>/` (a git worktree of the submodule's repository, so the submodule must be initialized) and, for the engine, gets its own venv via `uv sync --frozen` on the first real run. Even `--dry-run` creates that checkout. A directory is used as it stands and is never installed into.
 - `score` exits 0 whenever a score was produced, whatever its value, and 2 when it could not be. With a file it needs the same `--azimo` / `--training-set` the experiment was run with (they are part of the identity); a spec hash already names both. Bugs are read from the canary store at the experiment's own training-set commit.
 - `health` exits like `score`: 0 whenever a report was produced, even when a control fails, and 2 when it could not be. It names the experiment the same way.
+- An experiment file with `"stop_after": "detector"` ends every beam after the detector (D31): no decider, no PoC, no attribution and no forge needed. It needs an engine whose `run_graph` takes `stop_after`; an older one fails the cell before the beam starts. The field is part of the spec hash only when set.
 - `compare` takes two experiments (spec hashes, or files read on the default engine), baseline first, or one file with `--baseline` / `--candidate` engine commits. It scores and judges both sides only on the cells (canary × win) valid on both, lists the rest, names every difference between the identities, and never declares a winner. Exit 0 when produced, 2 when not.
 - `--strip` / `--target-dir` default to `1` / `.` for `replay`, `counterfactual` and single-run `attribute`, but azimo PoC workspaces materialize the target at `lib/target` rooted at a subtree, so real workspaces need `--strip 3 --target-dir lib/target`. `attribute --label` already defaults to those values.
 - `attribute --label` skips runs that did not finish (an `error.json`, or a ledger state of failed/running, which covers timeouts and live beams) and runs already judged; `--force` re-attributes (how new fix patches reach old runs); `--dry-run` prints the plan and replays nothing.
@@ -70,7 +71,7 @@ The submodule pins are the **default** engine and canary store, not the only one
 ## Pipeline and module map
 
 ```
-experiment.py      ExperimentSpec (name/canaries/wins/seeds/models — NO fitness field, D4/D16) → RunSpec (one cell)
+experiment.py      ExperimentSpec (name/canaries/wins/seeds/models/stop_after — NO fitness field, D4/D16; stop_after D31) → RunSpec (one cell)
 identity.py        Experiment = spec + engine/store commits → spec hash; from_file (run, score) / from_hash (readers,
                    via execution.json); named() resolves a reader's file-or-hash argument (score, health)
 validity.py        status_of / invalid_reason: did a run measure the detector at all (run and score both filter on it)

@@ -184,3 +184,15 @@ Not built: other controls, and the comparison of two experiments ([#34](https://
 - **Exit code:** 0 when a comparison was produced, 2 when it could not be (D16).
 
 Health is compared in routes, as the R2 control counts them, not as "k of N runs".
+
+## D31 — `stop_after`: an experiment can end every beam after the detector
+
+An experiment file may say how far each beam runs: `"stop_after": "detector"`. The beam then runs ingest and the detector, decides nothing and builds no PoC. The controls (D29) read the detector's route outcomes, so an experiment that asks only whether a detector step behaved does not have to pay for the stages after it.
+
+- **The engine stops, not the lab.** `stop_after` is a run input of the beam in azimo: its `route_decider` sends the run straight to `finalize`, which writes `run.json` as for any other run and records `stop_after` in it. The lab passes the value through and builds no graph of its own, so a detector-only run is the beam's own detector with the beam's own inputs, and it keeps the record of the commit and the models that ran. The engine's separate detector-only graph is not used: it gives the detector no invariants and writes no `run.json`.
+- **Part of the identity, when set.** The field is in the spec, so it is in the spec hash: the same canaries, wins and models with and without it are two experiments. An unset field is left out of the hash, so every whole-beam spec keeps the hash it had before the field existed.
+- **An engine that cannot stop early refuses the cell.** The driver checks that the engine's `run_graph` takes `stop_after` before it starts the beam. An older engine would run the whole beam under a spec that says otherwise; the cell fails instead, with no token spent.
+- **Nothing is attributed and nothing is caught.** No PoC exists, so `run` skips attribution and does not need forge. `score` reports every bug as not measured, never as missed (D27): a detector-only experiment has a health report and no recall.
+- **One value.** `detector` is the only stage. Another is added when the engine can stop there.
+
+Not built: the facts row does not copy `stop_after` from `run.json`, so nothing checks that a run stopped where its spec said.
