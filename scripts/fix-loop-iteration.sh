@@ -70,7 +70,7 @@ You are given the task in \`$TASK\`. Read \`AGENTS.md\` first, then do the task.
 - You are in a worktree of illumina on branch \`$BRANCH\`, which starts at commit \`$BASE\`. Commit your fix on this branch.
 - The lab checkout is \`$LAB\`. Use it read-only.
 - The baseline is experiment \`$BASE_HASH\`. Its health report is in \`$OUT/baseline.health.txt\` and \`$OUT/baseline.health.json\`.
-- The recorded runs of the baseline are the folders \`$LAB/runs/artifacts/exp-${BASE_HASH:0:8}-*/\`. Each run folder holds \`state.json\`, \`run.json\` and \`driver.log\`.
+- The recorded runs of the baseline are under \`$LAB/runs/artifacts/exp-${BASE_HASH:0:8}-*/\`: one folder per run, with \`state.json\` and \`driver.log\`. The \`run.json\` of each run is under \`$LAB/runs/illumina-cache/beam/exp-${BASE_HASH:0:8}-*/\`.
 - Nobody is present to answer a question. Where the task says to stop and report, stop and report.
 EOF
 
