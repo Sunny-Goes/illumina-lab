@@ -4,8 +4,8 @@
 #   scripts/fix-loop-iteration.sh <azimo checkout> <task file> <experiment file> [base commit]
 #
 # A coding agent is given one task in a fresh worktree of the engine and writes a
-# fix there. This script, not the agent, then runs the experiment on each commit
-# of the fix, and opens a draft PR with the agent's report, the health report of
+# fix there. This script, not the agent, then runs the experiment on the fix,
+# and opens a draft PR with the agent's report, the health report of
 # every side and the comparisons. Nothing is merged.
 #
 # The model keys and settings of the experiment come from the environment, as for
@@ -17,8 +17,8 @@
 #   FIX_LOOP_AGENT       command that reads the prompt on stdin and prints its
 #                        report, run in the worktree (default: Claude Code)
 #   FIX_LOOP_BUDGET_USD  spending cap of the default agent's session (default 50)
-#   FIX_LOOP_SCORE       each (default): run the experiment on every commit;
-#                        last: only on the final one; 0: no run and no PR
+#   FIX_LOOP_SCORE       last (default): run the experiment on the final commit;
+#                        each: on every commit; 0: no run and no PR
 #   FIX_LOOP_MAX_RUNS    with `each`, more commits than this are scored as `last`
 #                        (default 4)
 #   FIX_LOOP_BASELINE    commit whose recorded runs are the baseline, when it is
@@ -40,7 +40,7 @@ AZIMO=$(cd "$1" && pwd)
 TASK=$2
 EXPERIMENT=$(realpath "$3")
 BASE=$(git -C "$AZIMO" rev-parse "${4:-HEAD}")
-SCORE=${FIX_LOOP_SCORE:-each}
+SCORE=${FIX_LOOP_SCORE:-last}
 WORKSPACE=${ILAB_WORKSPACE:-$LAB/runs}
 
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
@@ -238,6 +238,6 @@ fence='```'
 
 git -C "$WORKTREE" push -q -u origin "$BRANCH"
 TITLE=$(git -C "$WORKTREE" log -1 --format=%s "${COMMITS[0]}")
-PR_BASE=${FIX_LOOP_PR_BASE:-$(git -C "$AZIMO" symbolic-ref --short refs/remotes/origin/HEAD | sed 's#^origin/##')}
+PR_BASE=${FIX_LOOP_PR_BASE:-$(cd "$WORKTREE" && gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)}
 (cd "$WORKTREE" && gh pr create --draft --base "$PR_BASE" --head "$BRANCH" --title "$TITLE" --body-file "$OUT/pr.md") | tee -a "$OUT/iteration.log"
 say "done"
