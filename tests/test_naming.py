@@ -12,7 +12,7 @@ from illumina_lab.illumina_interface import pin_sha
 from illumina_lab.naming import execution_label, run_id, spec_hash
 
 SPEC = ExperimentSpec(name="smoke", canaries=["honk-all-canaries"], wins=["griefing"])
-AZ = "a" * 40
+ENGINE = "a" * 40
 TS = "b" * 40
 
 
@@ -20,23 +20,29 @@ def test_spec_hash_stable_across_field_noise():
     # same content, differently-ordered source dict → same hash (canonical dump)
     reordered = ExperimentSpec(**{"wins": ["griefing"], "seeds": 1, "models": {"default": "", "roles": {}},
                                   "canaries": ["honk-all-canaries"], "name": "smoke"})
-    assert spec_hash(SPEC, AZ, TS) == spec_hash(reordered, AZ, TS)
-    assert len(spec_hash(SPEC, AZ, TS)) == 12
+    assert spec_hash(SPEC, ENGINE, TS) == spec_hash(reordered, ENGINE, TS)
+    assert len(spec_hash(SPEC, ENGINE, TS)) == 12
+
+
+def test_spec_hash_preserves_the_pre_rename_identity():
+    now = datetime(2026, 11, 3, 12, 0, tzinfo=timezone.utc)
+    assert spec_hash(SPEC, ENGINE, TS) == "a1f0c5260879"
+    assert execution_label(SPEC, ENGINE, TS, now=now) == "exp-a1f0c526-smoke-20261103-1"
 
 
 def test_spec_hash_moves_with_spec_and_pins():
-    base = spec_hash(SPEC, AZ, TS)
-    assert spec_hash(SPEC.model_copy(update={"seeds": 2}), AZ, TS) != base  # the spec changed
+    base = spec_hash(SPEC, ENGINE, TS)
+    assert spec_hash(SPEC.model_copy(update={"seeds": 2}), ENGINE, TS) != base  # the spec changed
     assert spec_hash(SPEC, "c" * 40, TS) != base  # the engine moved
-    assert spec_hash(SPEC, AZ, "d" * 40) != base  # the ground truth moved
+    assert spec_hash(SPEC, ENGINE, "d" * 40) != base  # the ground truth moved
 
 
 def test_label_shape_and_increment():
     now = datetime(2026, 11, 3, 12, 0, tzinfo=timezone.utc)
-    label = execution_label(SPEC, AZ, TS, now=now)
-    stem = f"exp-{spec_hash(SPEC, AZ, TS)[:8]}-smoke-20261103"
+    label = execution_label(SPEC, ENGINE, TS, now=now)
+    stem = f"exp-{spec_hash(SPEC, ENGINE, TS)[:8]}-smoke-20261103"
     assert label == f"{stem}-1"
-    assert execution_label(SPEC, AZ, TS, now=now, existing=[label]) == f"{stem}-2"
+    assert execution_label(SPEC, ENGINE, TS, now=now, existing=[label]) == f"{stem}-2"
 
 
 def test_run_id_shape():
@@ -83,9 +89,9 @@ def test_the_run_id_cap_matches_the_pinned_engine():
 
     from illumina_lab.naming import MAX_RUN_ID
 
-    store = Path(__file__).resolve().parents[1] / "vendor" / "azimo" / "src" / "illumina" / "core" / "beam" / "store.py"
+    store = Path(__file__).resolve().parents[1] / "vendor" / "illumina" / "src" / "illumina" / "core" / "beam" / "store.py"
     if not store.is_file():
-        pytest.skip("azimo submodule not initialized")
+        pytest.skip("illumina submodule not initialized")
     m = re.search(r"_SUPPLIED_RUN_ID = re\.compile\(r\"\[A-Za-z0-9\]\[A-Za-z0-9\._-\]\{0,(\d+)\}\"\)", store.read_text())
     assert m, "the engine's run-id rule moved or changed shape — re-read it and update naming.MAX_RUN_ID"
     assert int(m.group(1)) + 1 == MAX_RUN_ID
@@ -95,6 +101,6 @@ def test_stop_after_is_identity_only_when_set():
     # D31: a whole-beam spec hashes as it did before the field existed
     content = {**SPEC.model_dump(), "canaries": sorted(SPEC.canaries), "wins": sorted(SPEC.wins)}
     del content["stop_after"]
-    blob = json.dumps({"spec": content, "azimo": AZ, "training_set": TS}, sort_keys=True, separators=(",", ":"))
-    assert spec_hash(SPEC, AZ, TS) == hashlib.sha256(blob.encode()).hexdigest()[:12]
-    assert spec_hash(SPEC.model_copy(update={"stop_after": "detector"}), AZ, TS) != spec_hash(SPEC, AZ, TS)
+    blob = json.dumps({"spec": content, "azimo": ENGINE, "training_set": TS}, sort_keys=True, separators=(",", ":"))
+    assert spec_hash(SPEC, ENGINE, TS) == hashlib.sha256(blob.encode()).hexdigest()[:12]
+    assert spec_hash(SPEC.model_copy(update={"stop_after": "detector"}), ENGINE, TS) != spec_hash(SPEC, ENGINE, TS)

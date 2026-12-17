@@ -5,7 +5,7 @@ import json
 import pytest
 from test_run import _go, _spec, lab  # noqa: F401 — the synthetic lab fixture and its helpers
 
-from illumina_lab import cli, identity, score, workspace
+from illumina_lab import cli, compare, health, identity, score, workspace
 from illumina_lab.experiment import ExperimentError
 from illumina_lab.judge import attribute
 
@@ -83,7 +83,34 @@ def test_cli(lab, monkeypatch, capsys):  # noqa: F811
     assert json.loads(capsys.readouterr().out)["numerator"] == 1
     assert cli.main(["score", "deadbeef"]) == 2 and "no experiment with spec hash" in capsys.readouterr().out
     assert cli.main(["score", str(path), "--fitness", "vibes"]) == 2 and "unknown fitness" in capsys.readouterr().out
-    assert cli.main(["score", report.spec_hash, "--azimo", "main"]) == 2  # a hash already names both commits
+    assert cli.main(["score", report.spec_hash, "--illumina", "main"]) == 2  # a hash already names both commits
+
+
+def test_pre_rename_workspace_remains_readable(lab, monkeypatch, capsys):  # noqa: F811
+    _kill_with_the_fix(monkeypatch)
+    path = _spec(lab, ["cb-poc"])
+    report, _ = _go(path)
+    record_path = workspace.execution_record_path(report.label)
+    record = json.loads(record_path.read_text())
+    record["azimo_sha"] = record.pop("illumina_sha")
+    record["azimo_source"] = record.pop("illumina_source")
+    record_path.write_text(json.dumps(record))
+    rows = []
+    for line in workspace.facts_path().read_text().splitlines():
+        row = json.loads(line)
+        row["azimo_sha"] = row.pop("illumina_sha")
+        rows.append(json.dumps(row))
+    workspace.facts_path().write_text("\n".join(rows) + "\n")
+
+    experiment = identity.from_hash(report.spec_hash)
+    assert experiment.illumina_sha == experiment.azimo_sha == "a" * 40
+    assert score.score_experiment(experiment).numerator == 1
+    assert len(health.report(experiment)) == 1
+    assert compare.compare(experiment, identity.from_file(path)).baseline.illumina_sha == "a" * 40
+    assert cli.main(["score", str(path), "--azimo", str(lab / "engine")]) == 0
+    capsys.readouterr()
+    assert cli.main(["health", str(path), "--azimo", str(lab / "engine"), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["illumina_sha"] == "a" * 40
 
 
 def test_run_prints_the_score(lab, monkeypatch, capsys):  # noqa: F811

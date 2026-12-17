@@ -14,7 +14,7 @@ pointer is the leak-safe part — execution stages see only it (D8).
 
 Validation at this layer is *structural* — shape, id conventions, uniqueness.
 The deep validators (hunk-presence, SHA-reachability, leak check) are v1; the
-azimo-store cross-check is the sibling concern (the pack/target/commit the
+illumina-store cross-check is the sibling concern (the pack/target/commit the
 entry binds to exists and agrees).
 """
 

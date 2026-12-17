@@ -1,6 +1,6 @@
 """An experiment, identified: the spec plus the engine and canary-store commits it runs on (D10, D26).
 
-The spec hash is {spec, azimo commit, training-set commit}. Two things need to arrive at
+The spec hash is {spec, illumina commit, training-set commit}. Two things need to arrive at
 the same hash for the same experiment: ``run``, which makes the runs, and anything that
 reads them back (``score``). Both go through here — from the experiment file and the
 run inputs, or, for a reader, from a spec hash by way of the execution record ``run``
@@ -22,7 +22,7 @@ class Experiment:
 
     spec: ExperimentSpec
     spec_hash: str
-    azimo_sha: str
+    illumina_sha: str
     store: sources.Checkout  # the canary store at the experiment's training-set commit
     engine: sources.Checkout | None = None  # the engine checkout; None when only reading results back
     source: str = ""  # the experiment file, when it came from one
@@ -32,16 +32,28 @@ class Experiment:
         """Return the training-set commit of the experiment's identity."""
         return self.store.sha
 
+    @property
+    def azimo_sha(self) -> str:
+        """Return the engine pin through the pre-rename attribute."""
+        return self.illumina_sha
 
-def from_file(path: Path, *, azimo: str | None = None, training_set: str | None = None) -> Experiment:
-    """Identify the experiment a file names on the given engine and canary store (the pins when unset)."""
+
+def _engine_input(illumina: str | None, azimo: str | None) -> str | None:
+    """Resolve the current engine argument and its pre-rename alias."""
+    if illumina and azimo and illumina != azimo:
+        raise ExperimentError("illumina and azimo name different engines; pass only one engine input")
+    return illumina or azimo
+
+
+def from_file(path: Path, *, illumina: str | None = None, training_set: str | None = None, azimo: str | None = None) -> Experiment:
+    """Identify a file on the given engine and store; ``azimo`` is the engine argument's pre-rename alias."""
     spec = load_experiment(path)
-    engine = sources.resolve("azimo", azimo)
+    engine = sources.resolve("illumina", _engine_input(illumina, azimo))
     store = sources.resolve("training-set", training_set)
     return Experiment(
         spec=spec,
         spec_hash=naming.spec_hash(spec, engine.sha, store.sha),
-        azimo_sha=engine.sha,
+        illumina_sha=engine.sha,
         store=store,
         engine=engine,
         source=str(path),
@@ -71,13 +83,13 @@ def from_hash(prefix: str) -> Experiment:
         store = sources.resolve("training-set", str(recorded))  # the directory it was run from, still at that commit
     else:
         store = sources.at("training-set", record["training_set_sha"])
-    return Experiment(spec=ExperimentSpec(**record["spec"]), spec_hash=digest, azimo_sha=record["azimo_sha"], store=store, source=record.get("source", ""))
+    return Experiment(spec=ExperimentSpec(**record["spec"]), spec_hash=digest, illumina_sha=record.get("illumina_sha") or record["azimo_sha"], store=store, source=record.get("source", ""))
 
 
-def named(experiment: str, *, azimo: str | None = None, training_set: str | None = None) -> Experiment:
+def named(experiment: str, *, illumina: str | None = None, training_set: str | None = None, azimo: str | None = None) -> Experiment:
     """Identify the experiment a reader's command line names: a file (plus its run inputs) or a spec hash."""
     if Path(experiment).is_file():
-        return from_file(Path(experiment), azimo=azimo, training_set=training_set)
-    if azimo or training_set:
-        raise ExperimentError("--azimo / --training-set go with an experiment file; a spec hash already names both commits")
+        return from_file(Path(experiment), illumina=illumina, training_set=training_set, azimo=azimo)
+    if illumina or azimo or training_set:
+        raise ExperimentError("--illumina / --training-set go with an experiment file; a spec hash already names both commits")
     return from_hash(experiment)

@@ -1,7 +1,7 @@
 """Harvest: run artifacts become facts rows (D4).
 
 Facts are a *view*, not the truth. The truth is the run's artifacts: the lab's
-``artifacts/<label>/<run_id>/`` (state dump, runspec, provenance), azimo's
+``artifacts/<label>/<run_id>/`` (state dump, runspec, provenance), illumina's
 ``illumina-cache/beam/<label>/<run_id>/run.json``, and the ledger. Harvest reads
 them and appends one flat row per run to ``facts.jsonl`` — generously: fields
 no current metric needs are kept, so a future fitness function never requires
@@ -15,7 +15,7 @@ import os
 from datetime import datetime, timezone
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from illumina_lab import workspace
 from illumina_lab.orchestrator import ledger
@@ -33,7 +33,7 @@ class CoverageFacts(BaseModel):
     hypotheses: int = 0
     scans: int = 0  # llm_scan entries — 0 means the hunt never happened (the invalid gate)
     errored: str = ""
-    errored_category: str = ""  # the engine's code for ``errored`` (azimo #253); "" on engines without codes
+    errored_category: str = ""  # the engine's code for ``errored`` (illumina #253); "" on engines without codes
     entries: list[dict] = []  # one compact record per detector branch, so a reader can drop a lost branch and keep the rest
 
 
@@ -69,7 +69,7 @@ class RouteFacts(BaseModel):
 class FactsRow(BaseModel):
     """One run's harvested facts — one row per run in facts.jsonl."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, populate_by_name=True)
 
     run_id: str
     label: str
@@ -77,9 +77,9 @@ class FactsRow(BaseModel):
     canary: str = ""
     win: str = ""
     seed: int = 0
-    azimo_sha: str = ""
+    illumina_sha: str = Field(default="", validation_alias=AliasChoices("illumina_sha", "azimo_sha"))
     training_set_sha: str = ""
-    engine_commit: str = ""  # what the engine itself reported it ran (run.json's code.commit, azimo #226)
+    engine_commit: str = ""  # what the engine itself reported it ran (run.json's code.commit, illumina #226)
     engine_dirty: bool = False
     target_commit: str = ""
     ok: bool = False
@@ -99,9 +99,14 @@ class FactsRow(BaseModel):
     models: dict[str, str] = {}
     harvested_at: str = ""
 
+    @property
+    def azimo_sha(self) -> str:
+        """Return the engine pin through the pre-rename attribute."""
+        return self.illumina_sha
+
 
 def harvest_run(label: str, run_id: str, *, now: datetime | None = None) -> FactsRow:
-    """Assemble one run's facts row from its artifacts (state dump, runspec, provenance, azimo's run.json, ledger)."""
+    """Assemble one run's facts row from its artifacts (state dump, runspec, provenance, illumina's run.json, ledger)."""
     run_dir = workspace.run_dir(label, run_id)
     state = workspace.read_json(run_dir / "state.json")
     runspec = workspace.read_json(run_dir / "runspec.json")
@@ -121,7 +126,7 @@ def harvest_run(label: str, run_id: str, *, now: datetime | None = None) -> Fact
         canary=runspec.get("canary_id", ""),
         win=runspec.get("win", ""),
         seed=runspec.get("seed", 0),
-        azimo_sha=provenance.get("azimo_sha", ""),
+        illumina_sha=provenance.get("illumina_sha") or provenance.get("azimo_sha") or runspec.get("illumina_sha") or runspec.get("azimo_sha", ""),
         training_set_sha=provenance.get("training_set_sha", ""),
         engine_commit=(run_json.get("code") or {}).get("commit", ""),
         engine_dirty=bool((run_json.get("code") or {}).get("dirty", False)),
@@ -148,7 +153,7 @@ def harvest_run(label: str, run_id: str, *, now: datetime | None = None) -> Fact
 def _coverage_entries(state: dict[str, Any]) -> list[dict]:
     """Return the detector's coverage entries from a state dump, wherever this engine pin put them.
 
-    Since azimo's detector-contract redesign (azimo #194) the entries ride
+    Since illumina's detector-contract redesign (illumina #194) the entries ride
     ``detector_output.coverage``; earlier pins had a top-level ``coverage`` channel.
     Both shapes are read, so archived runs harvest the same as new ones (D4: facts
     are a re-derivable view over whatever artifacts exist).
@@ -158,7 +163,7 @@ def _coverage_entries(state: dict[str, Any]) -> list[dict]:
 
 
 def _coverage_facts(entries: list[dict]) -> CoverageFacts:
-    """Aggregate the coverage entries: llm_scan entries plus probe entries (azimo #155).
+    """Aggregate the coverage entries: llm_scan entries plus probe entries (illumina #155).
 
     The typed contract dumps unset fields as explicit nulls, so every read tolerates ``None``.
     """

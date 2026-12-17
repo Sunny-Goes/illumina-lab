@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from illumina_lab.experiment import ExperimentError, ExperimentSpec
+from illumina_lab.experiment import ExperimentError, ExperimentSpec, RunSpec
 from illumina_lab.orchestrator.matrix import expand, validate_experiment
 
 SHA = "e" * 40
@@ -42,6 +42,16 @@ def test_expand_counts_and_order(tmp_path):
     assert len({c.run_id for c in cells}) == 8
 
 
+def test_runspec_accepts_the_pre_rename_engine_pin(tmp_path):
+    _canary_store(tmp_path / "reg")
+    spec = ExperimentSpec(name="e", canaries=["cb-snap"], wins=["griefing"])
+    payload = expand(spec, "exp-deadbeef-e-20261103-1", store_root=tmp_path / "reg", illumina_sha=SHA)[0].model_dump()
+    payload["azimo_sha"] = payload.pop("illumina_sha")
+    cell = RunSpec(**payload)
+    assert cell.illumina_sha == cell.azimo_sha == SHA
+    assert "illumina_sha" in cell.model_dump() and "azimo_sha" not in cell.model_dump()
+
+
 def test_validate_ok(tmp_path):
     spec = ExperimentSpec(name="e", canaries=["cb-snap"], wins=["griefing"])
     validate_experiment(spec, store_root=_canary_store(tmp_path / "reg"), engine_store=_engine_store(tmp_path / "eng"))
@@ -67,7 +77,7 @@ def test_validate_commit_drift(tmp_path):
 
 def test_real_stores_validate_and_expand():
     lab = Path(__file__).resolve().parents[1]
-    if not (lab / "vendor" / "illumina-training-set" / "canaries").is_dir() or not (lab / "vendor" / "azimo" / "store").is_dir():
+    if not (lab / "vendor" / "illumina-training-set" / "canaries").is_dir() or not (lab / "vendor" / "illumina" / "store").is_dir():
         pytest.skip("submodules not initialized")
     spec = ExperimentSpec(name="honk-smoke", canaries=["honk-precompile-success-unchecked"], wins=["direct-unconstrained-exploitability"])
     validate_experiment(spec)

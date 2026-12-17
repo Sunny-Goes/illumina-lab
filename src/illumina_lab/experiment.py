@@ -18,15 +18,15 @@ import json
 import re
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 from illumina_lab.canaries.models import _kebab
 
-#: azimo's model roles (ILLUMINA_MODEL_<ROLE>) — keep in sync with azimo's role tuple (``_ROLES`` in ``core/beam/nodes.py``).
+#: illumina's model roles (ILLUMINA_MODEL_<ROLE>) — keep in sync with illumina's role tuple (``_ROLES`` in ``core/beam/nodes.py``).
 ROLES = ("detect", "decide", "plan", "build", "check", "assess")
 
 
-#: The stages a beam can be asked to end after: azimo's ``stop_after`` run input (``STOP_AFTER`` in ``core/beam/nodes.py``).
+#: The stages a beam can be asked to end after: illumina's ``stop_after`` run input (``STOP_AFTER`` in ``core/beam/nodes.py``).
 STAGES = ("detector",)
 
 
@@ -44,10 +44,10 @@ class ExperimentError(Exception):
 class ModelConfig(BaseModel):
     """Which models run the beam's agents: a default plus per-role overrides.
 
-    Maps onto azimo's env resolution (``ILLUMINA_MODEL_<ROLE>`` →
+    Maps onto illumina's env resolution (``ILLUMINA_MODEL_<ROLE>`` →
     ``ILLUMINA_MODEL`` → built-in default): the runner stamps env per run, so
     model choice is a first-class experiment variable — an ablation is just
-    more matrix cells. Empty ``default`` defers to azimo's default.
+    more matrix cells. Empty ``default`` defers to illumina's default.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -58,7 +58,7 @@ class ModelConfig(BaseModel):
     @field_validator("roles")
     @classmethod
     def _known_roles(cls, v: dict[str, str]) -> dict[str, str]:
-        """Restrict role keys to azimo's role vocabulary."""
+        """Restrict role keys to illumina's role vocabulary."""
         unknown = sorted(set(v) - set(ROLES))
         if unknown:
             raise ValueError(f"unknown model roles {unknown}; known: {', '.join(ROLES)}")
@@ -98,7 +98,7 @@ class ExperimentSpec(BaseModel):
 class RunSpec(BaseModel):
     """One matrix cell: the Runner's self-contained currency (D12)."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", populate_by_name=True)
 
     run_id: str
     label: str
@@ -109,16 +109,21 @@ class RunSpec(BaseModel):
     seed: int = Field(ge=1)
     models: ModelConfig = ModelConfig()
     stop_after: str = ""  # the last stage this beam runs ("detector"); "" = the whole beam (D31)
-    azimo_sha: str = ""  # the engine commit this cell must run on ("" = not pinned by the spec's caller)
+    illumina_sha: str = Field(default="", validation_alias=AliasChoices("illumina_sha", "azimo_sha"))  # the engine commit this cell must run on ("" = not pinned by the spec's caller)
 
     _known_stage = field_validator("stop_after")(_stage)
 
-    @field_validator("azimo_sha")
+    @property
+    def azimo_sha(self) -> str:
+        """Return the engine pin through the pre-rename attribute."""
+        return self.illumina_sha
+
+    @field_validator("illumina_sha")
     @classmethod
     def _full_sha(cls, v: str) -> str:
         """Require a full 40-hex commit SHA when the engine commit is named."""
         if v and not re.fullmatch(r"[0-9a-f]{40}", v):
-            raise ValueError(f"azimo_sha must be a full 40-hex commit SHA, got {v!r}")
+            raise ValueError(f"illumina_sha must be a full 40-hex commit SHA, got {v!r}")
         return v
 
 

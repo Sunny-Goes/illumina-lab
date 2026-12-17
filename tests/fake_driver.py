@@ -2,7 +2,7 @@
 
 Spawned as ``python -m fake_driver <runspec.json>`` by LocalRunner under test: no lab
 imports, stdlib only — it proves the runner's machinery (env, logs, exit codes) without
-touching azimo. "fail"/"slow" in the run_id trigger the failure/timeout paths ("doze"
+touching illumina. "fail"/"slow" in the run_id trigger the failure/timeout paths ("doze"
 sleeps two seconds and succeeds); when
 FAKE_DRIVER_MARKERS names a file, start/end lines append there (the concurrency-cap test).
 

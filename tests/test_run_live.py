@@ -4,7 +4,7 @@ One real honk beam through the whole pipeline — plan, execute, (attribute), ha
 in a scratch workspace. Asserts run *validity* only: the cell holds a run that actually
 hunted. Whether the bug was caught is the metric, read off the summary, never asserted.
 
-Requires ILAB_LIVE_TESTS=1, the azimo venv, a provider key, and network; spends tokens.
+Requires ILAB_LIVE_TESTS=1, the illumina venv, a provider key, and network; spends tokens.
 Attribution runs only when forge is available.
 """
 
@@ -27,7 +27,7 @@ SPEC = Path(__file__).resolve().parents[1] / "experiments" / "honk-smoke.json"
 def test_run_the_smoke_experiment(tmp_path, monkeypatch):
     require_live()
     if not illumina_interface.python().is_file():
-        pytest.skip("azimo venv missing — cd vendor/azimo && uv sync")
+        pytest.skip("illumina venv missing — cd vendor/illumina && uv sync")
     monkeypatch.setenv(workspace.ENV_VAR, str(tmp_path))
     report = run.run_experiment(SPEC, attribute_runs=replay.forge_binary() is not None)
     run.print_summary(report)

@@ -27,7 +27,7 @@ import argparse
 from pathlib import Path
 from typing import Callable
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from illumina_lab import controls, fitness, health, identity, score, sources
 from illumina_lab.canaries.models import RegistryError
@@ -41,16 +41,21 @@ Cell = tuple[str, str]  # canary × win; seeds are repetitions inside it
 class Side(BaseModel):
     """One of the two experiments, as the comparison identifies it."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, populate_by_name=True)
 
     name: str
     spec_hash: str
-    azimo_sha: str
+    illumina_sha: str = Field(validation_alias=AliasChoices("illumina_sha", "azimo_sha"))
     training_set_sha: str
     runs: int = 0  # harvested runs of the experiment
     valid_runs: int = 0
     run_schema_versions: list[int] = []  # the editions of run.json its valid runs recorded
     error_category_versions: list[int] = []  # the editions of the engine's failure codes they recorded
+
+    @property
+    def azimo_sha(self) -> str:
+        """Return the engine pin through the pre-rename attribute."""
+        return self.illumina_sha
 
 
 class CellPair(BaseModel):
@@ -142,7 +147,7 @@ def _side(experiment: identity.Experiment, rows: list[FactsRow]) -> Side:
     return Side(
         name=experiment.spec.name,
         spec_hash=experiment.spec_hash,
-        azimo_sha=experiment.azimo_sha,
+        illumina_sha=experiment.illumina_sha,
         training_set_sha=experiment.training_set_sha,
         runs=len(rows),
         valid_runs=len(valid),
@@ -153,7 +158,7 @@ def _side(experiment: identity.Experiment, rows: list[FactsRow]) -> Side:
 
 def _differs(a: identity.Experiment, b: identity.Experiment) -> list[str]:
     out = []
-    if a.azimo_sha != b.azimo_sha:
+    if a.illumina_sha != b.illumina_sha:
         out.append("engine commit")
     if a.training_set_sha != b.training_set_sha:
         out.append("canary store commit")
@@ -229,7 +234,7 @@ def _counts(step: controls.StepResult) -> str:
 def print_comparison(c: Comparison, out: Callable[[str], None] = print) -> None:
     """Print the comparison: identities, what differs, cells, then score and health over the common cells."""
     for label, side in (("baseline ", c.baseline), ("candidate", c.candidate)):
-        out(f"{label}  {side.name}  spec {side.spec_hash}  azimo {side.azimo_sha[:12]}  training-set {side.training_set_sha[:12]}  {side.valid_runs} valid run(s) of {side.runs}")
+        out(f"{label}  {side.name}  spec {side.spec_hash}  illumina {side.illumina_sha[:12]}  training-set {side.training_set_sha[:12]}  {side.valid_runs} valid run(s) of {side.runs}")
     out(f"differs in: {', '.join(c.differs) or 'nothing'}")
     for warning in c.warnings:
         out(f"warning: {warning}")
@@ -278,7 +283,7 @@ def _experiments(args: argparse.Namespace) -> tuple[identity.Experiment, identit
         raise ExperimentError(f"{path} is not an experiment file: one argument must be a file, compared on two engine commits with --baseline and --candidate")
     if not (args.baseline and args.candidate):
         raise ExperimentError("one experiment file needs both --baseline and --candidate, the two engine commits to compare it on")
-    return tuple(identity.from_file(path, azimo=commit, training_set=args.training_set) for commit in (args.baseline, args.candidate))  # type: ignore[return-value]
+    return tuple(identity.from_file(path, illumina=commit, training_set=args.training_set) for commit in (args.baseline, args.candidate))  # type: ignore[return-value]
 
 
 def main(argv: list[str] | None = None) -> int:

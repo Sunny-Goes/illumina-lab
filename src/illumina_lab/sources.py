@@ -1,6 +1,6 @@
 """Engine and canary-store checkouts as run inputs (D26).
 
-An experiment's identity is {spec, azimo commit, training-set commit} (D10). This module
+An experiment's identity is {spec, illumina commit, training-set commit} (D10). This module
 turns what the operator names for each repo into a concrete checkout on disk:
 
 - nothing            → the default checkout: ``$ILAB_ENGINE`` / ``$ILAB_CANARY_STORE`` when
@@ -36,9 +36,15 @@ from illumina_lab import illumina_interface, workspace
 from illumina_lab.canaries import loader
 
 #: The repos a run takes as inputs → their submodule directory under ``vendor/``.
-REPOS = {"azimo": "azimo", "training-set": "illumina-training-set"}
+REPOS = {"illumina": "illumina", "training-set": "illumina-training-set"}
+_ALIASES = {"azimo": "illumina"}
 
 _SHA = re.compile(r"[0-9a-f]{40}")
+
+
+def _canonical_name(name: str) -> str:
+    """Resolve pre-rename repository names without changing public checkout identities."""
+    return _ALIASES.get(name, name)
 
 
 class SourceError(Exception):
@@ -49,7 +55,7 @@ class SourceError(Exception):
 class Checkout:
     """One repo at one commit, on disk."""
 
-    name: str  # "azimo" or "training-set"
+    name: str  # "illumina" or "training-set"
     root: Path
     sha: str
     source: str  # what was asked for: "" (the default), a path, or a commit/branch
@@ -62,11 +68,12 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 def _default_root(name: str) -> Path:
     """Return the default checkout of a repo: the env override when set, else the submodule."""
-    return illumina_interface.root() if name == "azimo" else loader.store_root()
+    return illumina_interface.root() if name == "illumina" else loader.store_root()
 
 
 def source_repo(name: str) -> Path:
     """Return the repository commits and branches are taken from: the submodule under ``vendor/``."""
+    name = _canonical_name(name)
     repo = Path(__file__).resolve().parents[2] / "vendor" / REPOS[name]
     if _git(repo, "rev-parse", "--git-dir").returncode != 0:
         raise SourceError(f"{name}: no git checkout at {repo} to take commits from — git submodule update --init")
@@ -80,6 +87,7 @@ def resolve_sha(name: str, ref: str) -> str:
     a short SHA, a commit not fetched yet — triggers one fetch first, so a branch means
     its remote head as of now.
     """
+    name = _canonical_name(name)
     repo = source_repo(name)
     known = _SHA.fullmatch(ref) and _git(repo, "cat-file", "-e", f"{ref}^{{commit}}").returncode == 0
     if not known:
@@ -95,6 +103,7 @@ def resolve_sha(name: str, ref: str) -> str:
 
 def resolve(name: str, source: str | None) -> Checkout:
     """Turn one run input into a checkout on disk: the default, a directory, or a commit/branch."""
+    name = _canonical_name(name)
     if name not in REPOS:
         raise SourceError(f"unknown repo {name!r}; known: {', '.join(REPOS)}")
     source = (source or "").strip()
@@ -122,6 +131,9 @@ def at(name: str, sha: str) -> Checkout:
 def _materialize(name: str, sha: str) -> Path:
     """Return the cached checkout of one commit, creating it (a detached worktree) on first use."""
     root = workspace.checkout_dir(name, sha)
+    legacy = workspace.checkout_dir("azimo", sha) if name == "illumina" else None
+    if legacy is not None and legacy.is_dir() and not root.is_dir():
+        root = legacy
     if root.is_dir():
         head = _git(root, "rev-parse", "HEAD")
         if head.returncode == 0 and head.stdout.strip() == sha:
@@ -148,13 +160,13 @@ def ensure_engine_venv(engine: Checkout, out: Callable[[str], None] = print) -> 
     """
     if engine_python(engine).is_file() or not engine.managed:
         return
-    out(f"building the engine venv for azimo {engine.sha[:12]} (first use of this commit; uv sync --frozen)…")
+    out(f"building the engine venv for illumina {engine.sha[:12]} (first use of this commit; uv sync --frozen)…")
     try:
         proc = subprocess.run(["uv", "sync", "--frozen"], cwd=engine.root, capture_output=True, text=True)
     except FileNotFoundError:
-        raise SourceError("azimo: uv is not on PATH — it is needed to build an engine checkout's venv") from None
+        raise SourceError("illumina: uv is not on PATH — it is needed to build an engine checkout's venv") from None
     if proc.returncode != 0 or not engine_python(engine).is_file():
-        raise SourceError(f"azimo: building the venv of {engine.root} failed:\n{(proc.stderr or proc.stdout).strip()[-800:]}")
+        raise SourceError(f"illumina: building the venv of {engine.root} failed:\n{(proc.stderr or proc.stdout).strip()[-800:]}")
 
 
 @contextmanager

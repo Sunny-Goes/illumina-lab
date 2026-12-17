@@ -29,7 +29,7 @@ STATE = {
 }
 
 
-# the same run as the engine dumps it since azimo #194: coverage rides the typed detector
+# the same run as the engine dumps it since illumina #194: coverage rides the typed detector
 # output, and the contract dumps every unset field as an explicit null
 _NULLS = {"errored": None, "second_exploration_errored": None, "invariant": None, "hypotheses": None, "skipped": None}
 STATE_V2 = {
@@ -51,19 +51,24 @@ def _ws(monkeypatch, tmp_path):
     return tmp_path
 
 
-def _fabricate(root: Path, *, state: dict | None = None, failed: bool = False, run_id: str = RUN_ID) -> None:
+def _fabricate(root: Path, *, state: dict | None = None, failed: bool = False, run_id: str = RUN_ID, legacy: bool = False) -> None:
     run_dir = workspace.run_dir(LABEL, run_id)
     run_dir.mkdir(parents=True)
     spec = RunSpec(run_id=run_id, label=LABEL, canary_id="cb-snap", pack="honk", target="t", win="griefing", seed=1)
-    (run_dir / "runspec.json").write_text(spec.model_dump_json())
-    (run_dir / "provenance.json").write_text(json.dumps({"azimo_sha": "a" * 40, "training_set_sha": "b" * 40}))
+    spec_payload = spec.model_dump()
+    provenance = {"illumina_sha": "a" * 40, "training_set_sha": "b" * 40}
+    if legacy:
+        spec_payload["azimo_sha"] = spec_payload.pop("illumina_sha")
+        provenance["azimo_sha"] = provenance.pop("illumina_sha")
+    (run_dir / "runspec.json").write_text(json.dumps(spec_payload))
+    (run_dir / "provenance.json").write_text(json.dumps(provenance))
     if failed:
         (run_dir / "error.json").write_text(json.dumps({"traceback": "RuntimeError: boom"}))
     if state is not None:
         (run_dir / "state.json").write_text(json.dumps(state))
-    azimo_dir = workspace.illumina_cache() / "beam" / LABEL / run_id
-    azimo_dir.mkdir(parents=True)
-    (azimo_dir / "run.json").write_text(json.dumps({"models": {"detect": "anthropic:claude-sonnet-4-6"}, "code": {"commit": "a" * 40, "dirty": False}}))
+    illumina_dir = workspace.illumina_cache() / "beam" / LABEL / run_id
+    illumina_dir.mkdir(parents=True)
+    (illumina_dir / "run.json").write_text(json.dumps({"models": {"detect": "anthropic:claude-sonnet-4-6"}, "code": {"commit": "a" * 40, "dirty": False}}))
     ledger.record("finished", spec, "0123456789ab", returncode=0 if not failed else 1, duration_s=612.3)
 
 
@@ -73,7 +78,7 @@ def test_harvest_assembles_the_row(tmp_path):
     assert row.run_id == RUN_ID and row.ok
     assert row.spec == "0123456789ab"
     assert (row.canary, row.win, row.seed) == ("cb-snap", "griefing", 1)
-    assert row.azimo_sha == "a" * 40 and row.training_set_sha == "b" * 40
+    assert row.illumina_sha == "a" * 40 and row.training_set_sha == "b" * 40
     assert row.target_commit == "c" * 40
     assert row.findings_by_status == {"confirmed": 1, "dismissed": 1}
     assert row.poc_inputs == 1 and row.poc_runs[0]["outcome"] == "confirmed"
@@ -82,8 +87,15 @@ def test_harvest_assembles_the_row(tmp_path):
     assert row.coverage.probes == 1 and row.coverage.hypotheses == 1
     assert row.coverage.errored == ""
     assert row.models == {"detect": "anthropic:claude-sonnet-4-6"}
-    assert row.engine_commit == row.azimo_sha == "a" * 40 and row.engine_dirty is False  # what the engine says it ran
+    assert row.engine_commit == row.illumina_sha == "a" * 40 and row.engine_dirty is False  # what the engine says it ran
     assert row.duration_s == 612.3
+
+
+def test_harvest_reads_pre_rename_artifacts(tmp_path):
+    _fabricate(tmp_path, state=STATE, legacy=True)
+    row = harvest_run(LABEL, RUN_ID)
+    assert row.illumina_sha == row.azimo_sha == "a" * 40
+    assert "illumina_sha" in row.model_dump() and "azimo_sha" not in row.model_dump()
 
 
 def test_harvest_reads_coverage_from_the_detector_output(tmp_path):
@@ -108,7 +120,7 @@ def test_harvest_a_failed_run(tmp_path):
     assert row.coverage.llm_calls == 0
 
 
-def test_harvest_tolerates_missing_azimo_run_json(tmp_path):
+def test_harvest_tolerates_missing_illumina_run_json(tmp_path):
     _fabricate(tmp_path, state=STATE)
     (workspace.illumina_cache() / "beam" / LABEL / RUN_ID / "run.json").unlink()
     row = harvest_run(LABEL, RUN_ID)
@@ -182,7 +194,7 @@ def test_the_route_reader_matches_the_pinned_engines_contract(tmp_path):
 
     python = illumina.root() / ".venv" / "bin" / "python"
     if not python.is_file():
-        pytest.skip("azimo venv missing — set up the engine env: cd vendor/azimo && uv sync")
+        pytest.skip("illumina venv missing — set up the engine env: cd vendor/illumina && uv sync")
     code = (
         "import json; from illumina.core.exploit.contract import RouteOutcome, RouteSuppression, ResolvedSite, SourceRange\n"
         "r = RouteOutcome(route_id='r', route_family_id='f', selected_path_id='p', public_path=('A.f',), path_validated=True,"

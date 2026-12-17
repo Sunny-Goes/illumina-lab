@@ -1,7 +1,7 @@
 """The workspace seam — the one module that knows where the lab persists (D15).
 
 Everything the lab writes — the run ledger, the facts log, per-run artifacts,
-azimo's run caches — lives under one workspace root and is located through
+illumina's run caches — lives under one workspace root and is located through
 this module, never through ad-hoc paths elsewhere. Local files today: the
 ledger and facts records are flat and join-keyed (``run_id`` joins
 everything), mapping 1:1 onto tables when a DB backend arrives — swapping
@@ -16,7 +16,7 @@ Layout:
     ├── checkouts/<repo>/<sha>/           # engine / canary-store commits named as run inputs (a cache)
     ├── artifacts/<label>/execution.json  # what one execution was asked to run (spec, hash, pins)
     ├── artifacts/<label>/<run_id>/     # what the lab wrote about a run (spec, state dump, logs)
-    └── illumina-cache/beam/<label>/    # the driver's ILLUMINA_CACHE — azimo's evidence tree
+    └── illumina-cache/beam/<label>/    # the driver's ILLUMINA_CACHE — illumina's evidence tree
                                         #   (its RUN_LABEL nests per-execution under it)
 """
 
@@ -59,7 +59,7 @@ def artifacts_dir(label: str) -> Path:
 
 
 def checkout_dir(repo: str, sha: str) -> Path:
-    """Return where one commit of an input repo (``azimo``, ``training-set``) is checked out — a cache, safe to delete."""
+    """Return a commit's cache path; ``checkouts/azimo`` is also read for pre-rename engine checkouts."""
     return workspace_root() / "checkouts" / repo / sha
 
 
@@ -74,7 +74,7 @@ def run_dir(label: str, run_id: str) -> Path:
 
 
 def illumina_cache() -> Path:
-    """Return the ``ILLUMINA_CACHE`` the driver sets — azimo's ``ILLUMINA_RUN_LABEL`` nests per-execution evidence under it."""
+    """Return the ``ILLUMINA_CACHE`` the driver sets — illumina's ``ILLUMINA_RUN_LABEL`` nests per-execution evidence under it."""
     return workspace_root() / "illumina-cache"
 
 

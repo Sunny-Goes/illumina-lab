@@ -1,8 +1,8 @@
 """The lab's interface to illumina, the engine under test — where it lives, nothing more.
 
-The engine's repo is azimo, its package is illumina; this module resolves both
+The engine's repo is illumina, its package is illumina; this module resolves both
 into the lab's vocabulary. The pin mechanics are git's (the submodule gitlink
-at ``vendor/azimo``); this module is path resolution and pin reading: the
+at ``vendor/illumina``); this module is path resolution and pin reading: the
 checkout, its pack store, its venv python (the driver's interpreter), and
 ``pin_sha`` for the SHAs that ride every experiment's identity (D10). No lab
 code imports illumina in-process — the engine runs in its own locked venv
@@ -22,9 +22,9 @@ ENV_VAR = "ILAB_ENGINE"
 
 
 def root() -> Path:
-    """Return the engine's checkout: ``$ILAB_ENGINE`` when set, else ``<repo>/vendor/azimo``."""
+    """Return the engine's checkout: ``$ILAB_ENGINE`` when set, else ``<repo>/vendor/illumina``."""
     raw = os.environ.get(ENV_VAR, "").strip()
-    return Path(raw).expanduser() if raw else Path(__file__).resolve().parents[2] / "vendor" / "azimo"
+    return Path(raw).expanduser() if raw else Path(__file__).resolve().parents[2] / "vendor" / "illumina"
 
 
 def store() -> Path:

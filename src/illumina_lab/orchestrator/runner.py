@@ -1,7 +1,7 @@
 """The Runner protocol and the local pool — one subprocess per run (D9/D12).
 
 A Runner takes a RunSpec and returns a handle; ``wait`` resolves it to a
-RunResult. LocalRunner spawns the driver under azimo's interpreter
+RunResult. LocalRunner spawns the driver under illumina's interpreter
 (``illumina_interface.python()``) with the lab's ``src`` on PYTHONPATH — the
 D9 bridge — tees stdout/stderr to ``driver.log``, and records the ledger
 events (submitted → running → finished/failed). A Runner launches and resolves
@@ -79,7 +79,7 @@ class Runner(Protocol):
 
 
 class LocalRunner:
-    """The local pool: driver subprocesses under azimo's interpreter, FIFO reaping."""
+    """The local pool: driver subprocesses under illumina's interpreter, FIFO reaping."""
 
     def __init__(
         self,
