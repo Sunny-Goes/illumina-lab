@@ -21,6 +21,10 @@
 #                        last: only on the final one; 0: no run and no PR
 #   FIX_LOOP_MAX_RUNS    with `each`, more commits than this are scored as `last`
 #                        (default 4)
+#   FIX_LOOP_BASELINE    commit whose recorded runs are the baseline, when it is
+#                        not the base commit. Accepted only if the two differ
+#                        in nothing but agents/, docs/ and the top-level
+#                        markdown files, so that both are the same engine.
 #   FIX_LOOP_PR          0 to keep the branch local after scoring (default 1)
 #   FIX_LOOP_OUT         where iterations are kept
 #                        (default ~/.local/state/illumina-fix-loop)
@@ -62,14 +66,29 @@ say "base $BASE, branch $BRANCH, output $OUT"
 git -C "$AZIMO" worktree add -q -b "$BRANCH" "$WORKTREE" "$BASE"
 env | grep -E '^ILLUMINA_' | grep -viE 'key|token|secret' | sort > "$OUT/settings.env" || true
 
-lab health "$EXPERIMENT" --azimo "$WORKTREE" --json > "$INPUT/baseline.health.json"
-if [ "$(valid_runs "$INPUT/baseline.health.json")" = 0 ]; then
-    say "stopped: the lab holds no valid run of this experiment on $BASE"
+BASELINE=$(git -C "$AZIMO" rev-parse "${FIX_LOOP_BASELINE:-$BASE}")
+stop_early() {
+    say "stopped: $1"
     drop_worktree "$WORKTREE"
     git -C "$AZIMO" branch -q -D "$BRANCH"
     exit 1
+}
+if ! git -C "$AZIMO" diff --quiet "$BASELINE" "$BASE" -- . \
+        ':(exclude)agents' ':(exclude)docs' ':(exclude)AGENTS.md' ':(exclude)CLAUDE.md' ':(exclude)README.md'; then
+    stop_early "the engine differs between the baseline commit $BASELINE and the base $BASE"
 fi
-lab health "$EXPERIMENT" --azimo "$WORKTREE" > "$INPUT/baseline.health.txt"
+BASELINE_ENGINE=$WORKTREE
+if [ "$BASELINE" != "$BASE" ]; then
+    BASELINE_ENGINE=$OUT/baseline-engine
+    git -C "$AZIMO" worktree add -q --detach "$BASELINE_ENGINE" "$BASELINE"
+    say "the baseline is taken on $BASELINE: the same engine as the base"
+fi
+lab health "$EXPERIMENT" --azimo "$BASELINE_ENGINE" --json > "$INPUT/baseline.health.json"
+lab health "$EXPERIMENT" --azimo "$BASELINE_ENGINE" > "$INPUT/baseline.health.txt"
+if [ "$BASELINE" != "$BASE" ]; then drop_worktree "$BASELINE_ENGINE"; fi
+if [ "$(valid_runs "$INPUT/baseline.health.json")" = 0 ]; then
+    stop_early "the lab holds no valid run of this experiment on $BASELINE"
+fi
 BASE_HASH=$(field "$INPUT/baseline.health.json" spec_hash)
 say "baseline is experiment $BASE_HASH"
 
@@ -91,7 +110,7 @@ You are given the task in \`$TASK\`. Read \`AGENTS.md\` first, then do the task.
 
 - You are in a worktree of illumina on branch \`$BRANCH\`, which starts at commit \`$BASE\`. Commit your fix on this branch.
 - Nobody is present to answer a question, so do not end with one. Where the task says to stop and report, stop and report.
-- The baseline is experiment \`$BASE_HASH\`. Everything recorded about it is copied to \`$INPUT\`:
+- The baseline is experiment \`$BASE_HASH\`, recorded on commit \`$BASELINE\`, which has the same engine code as your starting commit. Everything recorded about it is copied to \`$INPUT\`:
   - \`baseline.health.txt\` and \`baseline.health.json\`: the health report.
   - \`runs/\`: one folder per run, with \`state.json\` and \`driver.log\`.
   - \`engine-cache/beam/\`: the engine's evidence for each run, with \`run.json\` and the detector's files.
@@ -185,7 +204,8 @@ fence='```'
     echo
     echo "- Task: \`$TASK\`"
     echo "- Experiment: \`$(basename "$EXPERIMENT")\`"
-    echo "- Baseline: illumina \`${BASE:0:7}\`, experiment \`$BASE_HASH\`"
+    echo "- Base of the fix: illumina \`${BASE:0:7}\`"
+    echo "- Baseline: experiment \`$BASE_HASH\`, recorded on illumina \`${BASELINE:0:7}\`. Where that is not the base, the two commits were checked to differ in nothing the engine uses."
     echo "- Scored: $SCORED of ${#COMMITS[@]} commit(s). Each side is the recorded runs of the experiment on one commit; with one seed that is one run, a smoke result."
     echo
     echo "## Health, baseline"
