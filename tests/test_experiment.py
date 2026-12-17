@@ -80,3 +80,10 @@ def test_load_experiment_invalid_spec_named(tmp_path):
 def test_repeated_ids_rejected():
     with pytest.raises(ValueError, match="repeated ids"):
         ExperimentSpec(name="e", canaries=["cb-a", "cb-a"], wins=["w"])
+
+
+def test_stop_after_names_a_stage_the_engine_can_stop_at():
+    assert ExperimentSpec(name="s", canaries=["c"], wins=["w"]).stop_after == ""
+    assert ExperimentSpec(name="s", canaries=["c"], wins=["w"], stop_after="detector").stop_after == "detector"
+    with pytest.raises(ValidationError, match="unknown stop_after"):
+        ExperimentSpec(name="s", canaries=["c"], wins=["w"], stop_after="decider")

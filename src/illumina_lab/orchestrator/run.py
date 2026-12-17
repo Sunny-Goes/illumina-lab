@@ -283,6 +283,7 @@ def _run(
     """Run the pipeline with the engine and the canary store already chosen and active."""
     azimo_sha, training_set_sha = engine.sha, store.sha
     digest = naming.spec_hash(spec, azimo_sha, training_set_sha)
+    attribute_runs = attribute_runs and not spec.stop_after  # a beam that stops early builds no PoC (D31)
     validate_experiment(spec, engine_store=engine.root / "store")  # a spec the stores reject has no plan
     blocked = blockers(engine, store, attribute_runs=attribute_runs, allow_dirty=allow_dirty, check_engine_venv=runner is None)
     if blocked and not dry_run:
@@ -315,6 +316,8 @@ def _run(
     }
     out(f"experiment {spec.name}  spec {digest}  label {label}")
     out(f"engine: azimo {azimo_sha[:12]} ({engine.source or 'default checkout'})  canary store: training-set {training_set_sha[:12]} ({store.source or 'default checkout'})")
+    if spec.stop_after:
+        out(f"each beam stops after the {spec.stop_after}: no PoC is built, so nothing is attributed and no bug can count as caught")
     out(f"cells: {len(cells)} in the matrix, {len(cells) - len(todo)} already finished under this spec, {len(todo)} to run")
     if dry_run:
         for run in todo:
@@ -400,7 +403,7 @@ def main(argv: list[str] | None = None) -> int:
     A dry run exits 0 when a real run could start, 2 when something blocks it.
     """
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("experiment", type=Path, help="the experiment file (JSON: name, canaries, wins, seeds, models)")
+    p.add_argument("experiment", type=Path, help="the experiment file (JSON: name, canaries, wins, seeds, models, stop_after)")
     p.add_argument("--dry-run", action="store_true", help="print the identity and the plan; run nothing (a named commit is still checked out into the cache)")
     p.add_argument("--parallel", type=int, default=1, help="beams to run at once (default 1)")
     p.add_argument("--no-attribute", action="store_true", help="skip PoC attribution (no forge needed)")

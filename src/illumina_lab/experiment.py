@@ -1,7 +1,7 @@
 """Experiments as data (D16): the ExperimentSpec — what to run — and the RunSpec — one matrix cell.
 
 An experiment file asserts nothing and scores nothing: it describes the run
-matrix (canaries × wins × seeds) and the model config, and hashes into the
+matrix (canaries × wins × seeds), the model config and how far each beam runs, and hashes into the
 ``exp-<sha8>`` identity (``naming.py``). Judgment lives downstream (the judge,
 then pluggable fitness over stored outcomes) and never in the spec — changing
 the metric must not change the experiment's identity, so there is no fitness
@@ -24,6 +24,17 @@ from illumina_lab.canaries.models import _kebab
 
 #: azimo's model roles (ILLUMINA_MODEL_<ROLE>) — keep in sync with azimo's role tuple (``_ROLES`` in ``core/beam/nodes.py``).
 ROLES = ("detect", "decide", "plan", "build", "check", "assess")
+
+
+#: The stages a beam can be asked to end after: azimo's ``stop_after`` run input (``STOP_AFTER`` in ``core/beam/nodes.py``).
+STAGES = ("detector",)
+
+
+def _stage(v: str) -> str:
+    """Require a stage the engine can stop after, or "" for the whole beam."""
+    if v and v not in STAGES:
+        raise ValueError(f"unknown stop_after {v!r}; known: {', '.join(STAGES)}")
+    return v
 
 
 class ExperimentError(Exception):
@@ -64,6 +75,9 @@ class ExperimentSpec(BaseModel):
     wins: list[str] = Field(min_length=1)
     seeds: int = Field(default=1, ge=1)
     models: ModelConfig = ModelConfig()
+    stop_after: str = ""  # the last stage every beam runs ("detector"); "" = the whole beam (D31)
+
+    _known_stage = field_validator("stop_after")(_stage)
 
     @field_validator("name", mode="before")
     @classmethod
@@ -94,7 +108,10 @@ class RunSpec(BaseModel):
     win: str
     seed: int = Field(ge=1)
     models: ModelConfig = ModelConfig()
+    stop_after: str = ""  # the last stage this beam runs ("detector"); "" = the whole beam (D31)
     azimo_sha: str = ""  # the engine commit this cell must run on ("" = not pinned by the spec's caller)
+
+    _known_stage = field_validator("stop_after")(_stage)
 
     @field_validator("azimo_sha")
     @classmethod

@@ -231,6 +231,19 @@ def test_missing_forge_blocks_only_when_attributing(lab, monkeypatch):
         _go(_spec(lab, ["cb-snap"]))
 
 
+def test_a_detector_only_experiment_runs_without_forge_and_attributes_nothing(lab, monkeypatch):
+    # D31: no PoC is built, so there is nothing to replay
+    monkeypatch.setattr(replay, "forge_binary", lambda: None)
+    path = lab / "exp.json"
+    path.write_text(json.dumps({"name": "smoke", "canaries": ["cb-poc"], "wins": ["griefing"], "stop_after": "detector"}))
+    report, lines = _go(path)
+    assert report.ok and not report.attributed
+    assert any("stops after the detector" in line for line in lines)
+    assert json.loads(workspace.execution_record_path(report.label).read_text())["spec"]["stop_after"] == "detector"
+    runspec = json.loads((workspace.run_dir(report.label, report.planned[0]) / "runspec.json").read_text())
+    assert runspec["stop_after"] == "detector"
+
+
 def test_a_spec_the_stores_reject_never_starts(lab):
     with pytest.raises(ExperimentError, match="unknown canary"):
         _go(_spec(lab, ["nope-nope"]), dry_run=True)

@@ -1,5 +1,7 @@
 """Naming tests — spec-hash stability and semantics, label and run-id minting. Offline."""
 
+import hashlib
+import json
 from datetime import datetime, timezone
 
 import pytest
@@ -88,3 +90,11 @@ def test_the_run_id_cap_matches_the_pinned_engine():
     assert m, "the engine's run-id rule moved or changed shape — re-read it and update naming.MAX_RUN_ID"
     assert int(m.group(1)) + 1 == MAX_RUN_ID
 
+
+def test_stop_after_is_identity_only_when_set():
+    # D31: a whole-beam spec hashes as it did before the field existed
+    content = {**SPEC.model_dump(), "canaries": sorted(SPEC.canaries), "wins": sorted(SPEC.wins)}
+    del content["stop_after"]
+    blob = json.dumps({"spec": content, "azimo": AZ, "training_set": TS}, sort_keys=True, separators=(",", ":"))
+    assert spec_hash(SPEC, AZ, TS) == hashlib.sha256(blob.encode()).hexdigest()[:12]
+    assert spec_hash(SPEC.model_copy(update={"stop_after": "detector"}), AZ, TS) != spec_hash(SPEC, AZ, TS)
