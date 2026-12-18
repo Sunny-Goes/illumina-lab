@@ -1,6 +1,6 @@
-[submodule "vendor/azimo"]
-	path = vendor/azimo
-	url = https://github.com/Sunny-Goes/azimo.git
+[submodule "vendor/illumina"]
+	path = vendor/illumina
+	url = https://github.com/Sunny-Goes/illumina.git
 	branch = master
 [submodule "vendor/illumina-training-set"]
 	path = vendor/illumina-training-set

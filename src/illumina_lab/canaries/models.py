@@ -10,7 +10,7 @@ the pointer — which has no ground-truth fields — so D8's leak boundary is a
 type boundary, not a convention. The judge is the only stage that touches a
 full :class:`Canary`.
 
-Scope stays by reference: azimo's target manifest owns repo/path/in_scope; the
+Scope stays by reference: illumina's target manifest owns repo/path/in_scope; the
 pointer records ``snapshot_sha`` and the loader's cross-check asserts it equals
 the manifest's ``commit`` — drift between the lab's ground truth and the
 engine's pin fails loud, either way.

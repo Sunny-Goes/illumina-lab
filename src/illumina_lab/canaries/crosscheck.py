@@ -1,9 +1,9 @@
-"""The azimo-store cross-check — the lab's ground truth and the engine's pins must agree.
+"""The illumina-store cross-check — the lab's ground truth and the engine's pins must agree.
 
-A canary binds by reference: azimo's target manifest owns repo/path/in_scope,
+A canary binds by reference: illumina's target manifest owns repo/path/in_scope,
 and the lab's ``snapshot_sha`` is only a record of what that manifest should
 pin. This module verifies the binding so drift between the training-set and
-the azimo submodule fails loud at validation time, never mid-run:
+the illumina submodule fails loud at validation time, never mid-run:
 
 - the pack exists in the engine's store, and its win table covers every
   ``bug.win``;

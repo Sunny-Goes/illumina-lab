@@ -21,8 +21,8 @@ def invalid_reason(row: facts.FactsRow) -> str:
     connection — and still writes a scan record, so "a scan exists" is not enough: the
     scan must not have errored.
     """
-    if row.engine_commit and row.azimo_sha and row.engine_commit != row.azimo_sha:
-        return f"the engine reports it ran commit {row.engine_commit[:12]}, not the {row.azimo_sha[:12]} this run was pinned to"
+    if row.engine_commit and row.illumina_sha and row.engine_commit != row.illumina_sha:
+        return f"the engine reports it ran commit {row.engine_commit[:12]}, not the {row.illumina_sha[:12]} this run was pinned to"
     if row.coverage.scans == 0:
         return "no llm_scan coverage record — the hunt never happened"
     if row.coverage.errored:

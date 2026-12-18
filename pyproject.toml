@@ -19,7 +19,7 @@ addopts = "--strict-markers"
 testpaths = ["tests"]
 norecursedirs = ["vendor"]  # the engine's suite runs in the engine's env, never here
 markers = [
-    "live: tests that run real illumina beams through azimo (real tokens, real minutes) — run only with ILAB_LIVE_TESTS=1",
+    "live: tests that run real illumina beams through illumina (real tokens, real minutes) — run only with ILAB_LIVE_TESTS=1",
 ]
 
 [project.scripts]

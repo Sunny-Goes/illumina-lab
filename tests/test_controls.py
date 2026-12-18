@@ -132,7 +132,7 @@ def test_health_exits_2_when_it_cannot_report(lab, capsys):  # noqa: F811
     path = _spec(lab, ["cb-snap"])
     assert cli.main(["health", "deadbeef00"]) == 2 and "no experiment with spec hash" in capsys.readouterr().out
     assert cli.main(["health", str(path), "--control", "nope"]) == 2 and "unknown control 'nope'" in capsys.readouterr().out
-    assert cli.main(["health", "deadbeef00", "--azimo", "main"]) == 2 and "go with an experiment file" in capsys.readouterr().out
+    assert cli.main(["health", "deadbeef00", "--illumina", "main"]) == 2 and "go with an experiment file" in capsys.readouterr().out
 
 
 def test_an_experiment_never_run_reports_no_data(lab, capsys):  # noqa: F811

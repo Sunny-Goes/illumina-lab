@@ -74,7 +74,7 @@ def test_runs_the_matrix_end_to_end(lab):
     assert len(facts.read_facts()) == 2 and all(r.spec == report.spec_hash for r in facts.read_facts())
     record = json.loads(workspace.execution_record_path(report.label).read_text())
     assert record["spec_hash"] == report.spec_hash and record["spec"]["name"] == "smoke"
-    assert record["azimo_sha"] == "a" * 40 and record["training_set_sha"] == "b" * 40
+    assert record["illumina_sha"] == "a" * 40 and record["training_set_sha"] == "b" * 40
     assert any("finished" in line for line in lines)
 
 
@@ -260,6 +260,7 @@ def test_cli_exit_codes(lab, monkeypatch, capsys):
     python.parent.mkdir(parents=True)
     python.write_text("")
     assert cli.main(["run", str(path), "--dry-run"]) == 0
+    assert cli.main(["run", str(path), "--dry-run", "--azimo", str(lab / "engine")]) == 0
     assert cli.main(["run", str(path)]) == 0
     assert "VALID" in capsys.readouterr().out
     assert cli.main(["run", str(_spec(lab, ["cb-invalid"]))]) == 1  # ran, but no valid run: never about caught/missed
@@ -284,22 +285,31 @@ def test_the_engine_and_the_store_are_run_inputs(lab, monkeypatch):
     monkeypatch.setattr(illumina_interface, "pin_sha", lambda path: {"engine": "a", "engine2": "c", "store": "b", "store2": "d"}[Path(path).name] * 40)
     path = _spec(lab, ["cb-snap"])
     default, _ = _go(path)
-    other, lines = _go(path, azimo=str(other_engine), training_set=str(other_store))
-    assert (default.azimo_sha, default.training_set_sha) == ("a" * 40, "b" * 40)
-    assert (other.azimo_sha, other.training_set_sha) == ("c" * 40, "d" * 40)
+    other, lines = _go(path, illumina=str(other_engine), training_set=str(other_store))
+    assert (default.illumina_sha, default.training_set_sha) == ("a" * 40, "b" * 40)
+    assert (other.illumina_sha, other.training_set_sha) == ("c" * 40, "d" * 40)
     assert other.spec_hash != default.spec_hash and len(other.planned) == 1  # a different experiment: nothing dedupes
-    assert any("engine: azimo cccccccccccc" in line and "engine2" in line for line in lines)
+    assert any("engine: illumina cccccccccccc" in line and "engine2" in line for line in lines)
     record = json.loads(workspace.execution_record_path(other.label).read_text())
-    assert record["azimo_source"] == str(other_engine) and record["training_set_source"] == str(other_store)
+    assert record["illumina_source"] == str(other_engine) and record["training_set_source"] == str(other_store)
     runspec = json.loads((workspace.run_dir(other.label, other.planned[0]) / "runspec.json").read_text())
-    assert runspec["azimo_sha"] == "c" * 40  # the cell carries the engine commit it must run on
+    assert runspec["illumina_sha"] == "c" * 40  # the cell carries the engine commit it must run on
     assert os.environ.get(illumina_interface.ENV_VAR) is None  # the choice does not outlive the run
     assert _go(path)[0].planned == []  # and the default pair still dedupes against its own runs
 
 
+def test_pre_rename_engine_keyword_names_the_same_experiment(lab):
+    path = _spec(lab, ["cb-snap"])
+    canonical, _ = _go(path, dry_run=True)
+    legacy, _ = _go(path, dry_run=True, azimo=str(lab / "engine"))
+    assert legacy.spec_hash == canonical.spec_hash and legacy.planned == canonical.planned
+    with pytest.raises(ExperimentError, match="name different engines"):
+        _go(path, dry_run=True, illumina=str(lab / "engine"), azimo="other")
+
+
 def test_a_run_the_engine_says_ran_other_code_is_invalid(lab):
-    row = facts.FactsRow(run_id="r", label="l", ok=True, azimo_sha="a" * 40, engine_commit="f" * 40, coverage=facts.CoverageFacts(scans=1))
+    row = facts.FactsRow(run_id="r", label="l", ok=True, illumina_sha="a" * 40, engine_commit="f" * 40, coverage=facts.CoverageFacts(scans=1))
     assert "the engine reports it ran commit ffffffffffff" in run.invalid_reason(row)
     assert run.invalid_reason(row.model_copy(update={"engine_commit": "a" * 40})) == ""
-    assert run.invalid_reason(row.model_copy(update={"engine_commit": ""})) == ""  # engines before azimo #226 report nothing
+    assert run.invalid_reason(row.model_copy(update={"engine_commit": ""})) == ""  # engines before illumina #226 report nothing
 

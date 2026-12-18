@@ -34,7 +34,7 @@ def _both(two_engines, monkeypatch, canaries, **spec):
     _replays(monkeypatch, fix_kills=False)
     base, _ = _go(path)
     _replays(monkeypatch, fix_kills=True)
-    cand, _ = _go(path, azimo=other)
+    cand, _ = _go(path, illumina=other)
     assert base.spec_hash != cand.spec_hash
     _give_routes(base.label, [STUCK] * 3)
     _give_routes(cand.label, MIXED)
@@ -45,7 +45,7 @@ def test_compares_the_same_file_on_two_engines(two_engines, monkeypatch):
     path, other, base, cand = _both(two_engines, monkeypatch, ["cb-poc", "cb-flaky", "cb-invalid"])
     c = compare.compare(identity.from_hash(base.spec_hash), identity.from_hash(cand.spec_hash))
     assert c.differs == ["engine commit"] and c.warnings == []
-    assert (c.baseline.azimo_sha, c.candidate.azimo_sha) == ("a" * 40, "c" * 40)
+    assert (c.baseline.illumina_sha, c.candidate.illumina_sha) == ("a" * 40, "c" * 40)
     # the flaky cell was invalid on the baseline only, the invalid one on both: neither is compared
     assert [(x.canary, x.baseline, x.candidate, x.common) for x in c.cells] == [
         ("cb-flaky", "invalid", "valid", False),
@@ -75,7 +75,7 @@ def test_prints_both_sides_and_what_moved(two_engines, monkeypatch, capsys):
     capsys.readouterr()
     assert cli.main(["compare", base.spec_hash, cand.spec_hash[:8]]) == 0
     out = capsys.readouterr().out
-    assert f"baseline   smoke  spec {base.spec_hash}  azimo aaaaaaaaaaaa" in out and "differs in: engine commit" in out
+    assert f"baseline   smoke  spec {base.spec_hash}  illumina aaaaaaaaaaaa" in out and "differs in: engine commit" in out
     assert "cells: 1 valid on both sides, 1 left out" in out
     assert "  left out  cb-flaky × griefing   baseline invalid, candidate valid" in out
     assert "strict-recall: 0/1 (0.0%)  →  1/1 (100.0%)   over the 1 common cell(s)" in out and "  missed → caught   cb-poc / b1" in out
@@ -90,7 +90,7 @@ def test_no_common_cell_says_so(two_engines, monkeypatch, capsys):
     root, other = two_engines
     path = _spec(root, ["cb-flaky"])
     base, _ = _go(path)  # invalid the first time
-    cand, _ = _go(path, azimo=other)
+    cand, _ = _go(path, illumina=other)
     capsys.readouterr()
     assert cli.main(["compare", base.spec_hash, cand.spec_hash]) == 0
     out = capsys.readouterr().out
@@ -111,14 +111,14 @@ def test_every_difference_between_the_identities_is_named(two_engines):
     one = identity.from_file(_spec(root, ["cb-snap"]))
     path = root / "other.json"
     path.write_text(json.dumps({"name": "smoke", "canaries": ["cb-snap", "cb-poc"], "wins": ["griefing"], "seeds": 2}))
-    c = compare.compare(one, identity.from_file(path, azimo=other))
+    c = compare.compare(one, identity.from_file(path, illumina=other))
     assert c.differs == ["engine commit", "the experiment's canaries", "the experiment's seeds"]
     assert [(x.canary, x.baseline, x.candidate) for x in c.cells] == [("cb-poc", "not-in-spec", "not-run"), ("cb-snap", "not-run", "not-run")]
 
 
 def test_different_record_editions_are_warned_about():
     def side(run_schema, codes, valid=1):
-        return compare.Side(name="s", spec_hash=str(codes), azimo_sha="a", training_set_sha="b", valid_runs=valid, run_schema_versions=run_schema, error_category_versions=codes)
+        return compare.Side(name="s", spec_hash=str(codes), illumina_sha="a", training_set_sha="b", valid_runs=valid, run_schema_versions=run_schema, error_category_versions=codes)
 
     (warning,) = compare._warnings(side([2], [1]), side([2], [2]))
     assert "different failure-code editions (1 against 2)" in warning

@@ -1,6 +1,6 @@
 """``illumina-lab score`` — one number for an experiment, from what is already on disk (D27).
 
-    illumina-lab score experiments/honk-smoke.json [--azimo … --training-set …]
+    illumina-lab score experiments/honk-smoke.json [--illumina … --training-set …]
     illumina-lab score <spec-hash>
 
 Gathers the experiment's harvested runs (facts), the current attribution verdicts
@@ -57,7 +57,7 @@ def headline(score: fitness.Score) -> str:
 def print_score(experiment: identity.Experiment, score: fitness.Score, out: Callable[[str], None] = print) -> None:
     """Print the score: the headline, then every bug by canary, then what keeps it incomplete."""
     out(f"experiment {experiment.spec.name}  spec {experiment.spec_hash}")
-    out(f"engine: azimo {experiment.azimo_sha[:12]}  canary store: training-set {experiment.training_set_sha[:12]}")
+    out(f"engine: illumina {experiment.illumina_sha[:12]}  canary store: training-set {experiment.training_set_sha[:12]}")
     out(headline(score))
     for canary in sorted({b.canary for b in score.bugs}):
         out("")
@@ -82,13 +82,13 @@ def main(argv: list[str] | None = None) -> int:
     """Score one experiment; exit 0 when a score was produced, 2 when it could not be."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("experiment", help="the experiment file, or the spec hash `run` printed (8+ hex characters)")
-    p.add_argument("--azimo", metavar="COMMIT|BRANCH|DIR", help="with a file: the engine the experiment was run on (default: the submodule pin)")
+    p.add_argument("--illumina", "--azimo", dest="illumina", metavar="COMMIT|BRANCH|DIR", help="with a file: the engine the experiment was run on (default: the submodule pin; --azimo is a compatibility alias)")
     p.add_argument("--training-set", metavar="COMMIT|BRANCH|DIR", help="with a file: the canary store it was run against (default: the submodule pin)")
     p.add_argument("--fitness", default=DEFAULT_FITNESS, help=f"the fitness function (default {DEFAULT_FITNESS}; known: {', '.join(fitness.names())})")
     p.add_argument("--json", action="store_true", help="print the score as JSON instead of the readable table")
     args = p.parse_args(argv)
     try:
-        experiment = identity.named(args.experiment, azimo=args.azimo, training_set=args.training_set)
+        experiment = identity.named(args.experiment, illumina=args.illumina, training_set=args.training_set)
         score = score_experiment(experiment, args.fitness)
     except (ExperimentError, RegistryError, RuntimeError, ValueError, sources.SourceError) as e:
         print(f"illumina-lab score: {e}")

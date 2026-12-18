@@ -62,7 +62,7 @@ def test_stamp_env_maps_the_runspec():
     assert env["ILLUMINA_MODEL"] == "anthropic:claude-sonnet-4-6"
     assert env["ILLUMINA_MODEL_BUILD"] == "openai:mimo-v2-flash"
     assert env["LANGSMITH_PROJECT"] == SPEC.label
-    assert env["ILLUMINA_STORE"].endswith("vendor/azimo/store")
+    assert env["ILLUMINA_STORE"].endswith("vendor/illumina/store")
     assert env["ILLUMINA_CACHE"].endswith("illumina-cache")
 
 
@@ -97,15 +97,26 @@ def test_main_dumps_state(tmp_path):
     assert state["poc"] == "x"  # a Path serialized to str
     assert json.loads((run / "runspec.json").read_text())["run_id"] == SPEC.run_id
     provenance = json.loads((run / "provenance.json").read_text())
-    assert len(provenance["azimo_sha"]) == 40 and provenance["run_id"] == SPEC.run_id
+    assert len(provenance["illumina_sha"]) == 40 and provenance["run_id"] == SPEC.run_id
     assert os.environ["ILLUMINA_HONK_TARGET"] == "precompile-success-unchecked"
+
+
+def test_main_reads_a_pre_rename_runspec(tmp_path):
+    _fake_illumina()
+    payload = SPEC.model_dump()
+    payload["azimo_sha"] = payload.pop("illumina_sha")
+    spec_path = tmp_path / "spec.json"
+    spec_path.write_text(json.dumps(payload))
+    assert driver.main([str(spec_path)]) == 0
+    provenance = json.loads((workspace.run_dir(SPEC.label, SPEC.run_id) / "provenance.json").read_text())
+    assert "illumina_sha" in provenance and "azimo_sha" not in provenance
 
 
 def test_a_cell_pinned_to_another_engine_commit_refuses_to_run(tmp_path):
     # D26: the RunSpec names the engine commit; the driver checks the checkout it was launched on
     _fake_illumina()
     spec_path = tmp_path / "spec.json"
-    spec_path.write_text(SPEC.model_copy(update={"azimo_sha": "f" * 40}).model_dump_json())
+    spec_path.write_text(SPEC.model_copy(update={"illumina_sha": "f" * 40}).model_dump_json())
     assert driver.main([str(spec_path)]) == 1
     err = json.loads((workspace.run_dir(SPEC.label, SPEC.run_id) / "error.json").read_text())
     assert "engine mismatch" in err["traceback"]

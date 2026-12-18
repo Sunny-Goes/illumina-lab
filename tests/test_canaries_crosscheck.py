@@ -62,8 +62,8 @@ def test_real_registry_binds_to_real_store():
     lab_root = Path(__file__).resolve().parents[1]
     if not (lab_root / "vendor" / "illumina-training-set" / "canaries").is_dir():
         pytest.skip("training-set submodule not initialized")
-    if not (lab_root / "vendor" / "azimo" / "store").is_dir():
-        pytest.skip("azimo submodule not initialized")
+    if not (lab_root / "vendor" / "illumina" / "store").is_dir():
+        pytest.skip("illumina submodule not initialized")
     from illumina_lab import illumina_interface
 
     validated, deferred = [], []

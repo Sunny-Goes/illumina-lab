@@ -68,7 +68,7 @@ def attribute_execution(
     ``finished``/``invalid`` (timed out, killed, still running) — and already-attributed
     runs unless ``force`` (re-attribution is how new ground truth reaches old runs —
     latest-wins in the log). A run the ledger has never heard of is judged on its artifacts.
-    ``strip``/``target_dir`` default to azimo's PoC workspace layout. Returns one dict
+    ``strip``/``target_dir`` default to illumina's PoC workspace layout. Returns one dict
     per processed run: ``{run_id, canary, rows}`` (rows empty for no-PoC runs).
     """
     root = workspace.artifacts_dir(label)
